@@ -1,4 +1,4 @@
-from subprocess import check_output
+from subprocess import check_output, run
 
 from .files import find_in_ancestors
 
@@ -25,3 +25,9 @@ def get_sha(dir) -> str:
 
 def get_commit_message(dir) -> str:
     return check_output(['git', 'log', '-1', r'--format=%B'], cwd=dir, text=True)
+
+
+def get_origin(dir):
+    '''URL of the `origin` remote; None without one, or outside a repository.'''
+    result = run(['git', 'remote', 'get-url', 'origin'], cwd=dir, capture_output=True, text=True)
+    return result.stdout.strip() or None if result.returncode == 0 else None

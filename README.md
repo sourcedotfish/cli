@@ -94,3 +94,61 @@ the necessary token manually.
         --upload-token-path /path/to/token \
         --repo-id $YOUR_REPOSITORY_ID
     ```
+
+
+Using Territory from Claude Code
+================================
+
+[Claude Code](https://claude.com/claude-code) can work with Territory through
+Territory's MCP service.  Once it is connected, Claude can:
+
+*   follow your code by definition and use instead of searching text: find a
+    symbol, read a definition, list the places a symbol is used, and see what
+    a function uses and what uses it;
+*   read your code maps, including which node or line you have selected;
+*   explain something by drawing it: it puts code nodes, arrows and notes on a
+    map you have open in the browser, and the map updates as Claude writes.
+
+## 1. Index the repository
+
+Upload the repository as described above.  Claude sees the code as of the
+commit you uploaded, so upload again after larger changes.  It is told which
+commit that is, so it can compare it with your checkout.
+
+## 2. Connect Claude Code
+
+In the checkout of the repository, run:
+
+```bash
+territory setup-claude
+```
+
+This checks that the service answers and registers it with Claude Code under
+the name `territory` (it runs `claude mcp add` for you and prints the
+command).  The registration carries the URL of the checkout's `origin` remote,
+without any user name or password in it, which is how the service knows which
+indexed repository you mean.
+
+| Option            | Meaning                                                              |
+| ----------------- | -------------------------------------------------------------------- |
+| `--repo-id ID`    | Work on this Territory repository, instead of the one found by the checkout's `origin`. |
+| `--scope local`   | Default: connect in this directory only, private to you.             |
+| `--scope user`    | Connect in all your projects.  No repository is registered then (unless you give `--repo-id`): Claude selects it by the checkout it runs in. |
+| `--scope project` | Write the connection to `.mcp.json` in this directory, to commit and share.  Claude Code asks each person to approve it. |
+| `--replace`       | Overwrite an existing connection in the same scope.                  |
+
+## 3. Use it
+
+Start `claude` in the repository.  `/mcp` lists `territory` and its tools.
+Then ask about the code, for example:
+
+*   "Using Territory, where is `parse_request` called from?"
+*   "Show me on a Territory map how an upload gets from the API handler to
+    the indexer."
+*   "Look at my map 'auth flow' and explain the function I have selected."
+
+Public repositories and public maps work without signing in.  For anything
+else Claude asks you to sign in: the web app's authorization page opens in
+your browser and you confirm there, as for the VS Code extension.
+
+To disconnect, run `claude mcp remove territory`.
