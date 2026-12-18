@@ -13,6 +13,7 @@ import requests
 import tqdm
 
 from .api_client import DEFAULT_UPLOAD_TOKEN_PATH, auth, create_build_request
+from .claude_code import DEFAULT_URL, setup_claude
 from .git import find_repo_root, list_repo_files, get_sha, get_commit_message, get_branch
 from . import c, go, python
 from .files import add_path_to_archive
@@ -178,3 +179,36 @@ sp.add_argument(
     '--upload-token-path',
     type=Path,
     default=DEFAULT_UPLOAD_TOKEN_PATH)
+
+sp = subparsers.add_parser(
+    'setup-claude',
+    help='let Claude Code use Territory',
+    description=
+        'Register the Territory MCP service with Claude Code, so that it can '
+        'navigate the code graph and read and draw your code maps. Run it in '
+        'the checkout of the repository you work on.')
+sp.set_defaults(func=setup_claude)
+sp.add_argument(
+    '--url',
+    help=
+        'address of the MCP service (default: $TERRITORY_MCP_URL, or '
+        f'{DEFAULT_URL})')
+sp.add_argument(
+    '--scope',
+    choices=['local', 'project', 'user'],
+    default='local',
+    help=
+        'where Claude Code keeps the registration: "local" (default) is this '
+        'directory and private to you, "project" is the .mcp.json of this '
+        'directory, to be shared with your team, "user" is all your projects')
+sp.add_argument(
+    '--repo-id',
+    help=
+        'the Territory repository to work on. By default the registration '
+        'carries the URL of this checkout\'s origin remote and the service '
+        'finds the repository indexed from it; with --scope user it carries '
+        'nothing and Claude picks the repository')
+sp.add_argument(
+    '--replace',
+    action='store_true',
+    help='overwrite an existing registration in the same scope')
