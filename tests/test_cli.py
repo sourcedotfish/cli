@@ -1,5 +1,6 @@
 from io import BytesIO
 from pathlib import Path
+from subprocess import check_call
 from threading import Thread
 from unittest.mock import ANY
 from wsgiref.simple_server import make_server
@@ -114,6 +115,47 @@ def test_upload(mock_authserver, monkeypatch, tmp_path, lang):
             str(p).lstrip('/')
             for p in list(repo_path.parents) + [repo_path]
         ])
+
+
+def test_upload_pull_request(mock_authserver, monkeypatch, tmp_path):
+    monkeypatch.setenv('TERRITORY_UPLOAD_API', mock_authserver.location)
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    # as a CI checkout of a pull request leaves it: no branch to name
+    check_call(['git', '-C', repo_path, 'checkout', '--detach'])
+    (tmp_path / 'upload_token').write_text('testtoken')
+
+    mock_authserver.expected_build_request = {
+        **BUILD_REQUESTS['python'],
+        'branch': 'pr-12',
+        'base_branch': 'main',
+    }
+
+    main([
+        '-C', str(repo_path),
+        'upload',
+        '--upload-token-path', str(tmp_path / 'upload_token'),
+        '--repo-id', 'test_repo_id',
+        '-l', 'python',
+        '--pr', 'pr-12',
+        '--base', 'main',
+    ])
+
+    assert mock_authserver.upload_intent_created is True
+    assert len(mock_authserver.uploaded) == 1
+
+
+@pytest.mark.parametrize('args', [
+    ['--repo-id', 'test_repo_id', '--pr', 'pr-12'],
+    ['--repo-id', 'test_repo_id', '--base', 'main'],
+    ['--tarball-only', '--pr', 'pr-12', '--base', 'main'],
+])
+def test_pull_request_arguments(tmp_path, capsys, args):
+    with pytest.raises(SystemExit):
+        main(['-C', str(tmp_path), 'upload', '-l', 'python', *args])
+
+    assert '--pr' in capsys.readouterr().err
+    assert not (tmp_path / 'territory_upload.tar.gz').exists()
 
 
 @pytest.mark.parametrize('lang', ['c', 'go', 'python'])

@@ -18,16 +18,19 @@ from . import __version__
 DEFAULT_UPLOAD_TOKEN_PATH = user_config_path('Territory') / 'upload_token'
 
 
-def create_build_request(upload_token, repo_id, branch, meta, blob_size):
+def create_build_request(upload_token, repo_id, branch, meta, blob_size, base_branch=None):
     uploader_api_url = _uploader_api_url()
+    body = {
+        'repo_id': repo_id,
+        'branch': branch,
+        'meta': meta,
+        'len': blob_size,
+    }
+    if base_branch:
+        body['base_branch'] = base_branch
     response = requests.post(
         uploader_api_url + '/build-request',
-        json={
-            'repo_id': repo_id,
-            'branch': branch,
-            'meta': meta,
-            'len': blob_size,
-        },
+        json=body,
         headers={
             'Authorization': f'Bearer {upload_token}',
             'User-Agent': f'territory/{__version__}',

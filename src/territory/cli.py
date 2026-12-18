@@ -43,6 +43,11 @@ class Package:
 
 
 def upload(args, cwd):
+    if bool(args.pr) != bool(args.base):
+        upload_parser.error('--pr and --base go together')
+    if args.pr and args.tarball_only:
+        upload_parser.error('--pr needs --repo-id')
+
     upload_token = None
     if not args.tarball_only:
         upload_token = auth(args.upload_token_path)
@@ -98,7 +103,13 @@ def upload(args, cwd):
             return
 
         print('collecting commit info')
-        branch = str(get_branch(repo_root))
+        if args.pr:
+            # builds of a pull request go under its name: where one is
+            # built, HEAD is often not on a branch at all
+            branch = args.pr
+            print(f'pull request {args.pr} into {args.base}')
+        else:
+            branch = str(get_branch(repo_root))
         meta = {
             'commit': get_sha(repo_root),
             'commit_message': get_commit_message(repo_root),
@@ -110,7 +121,8 @@ def upload(args, cwd):
         print('registering build request')
         blob_size = tarball_path.stat().st_size
         intent = create_build_request(
-            upload_token, args.repo_id, branch, meta, blob_size)
+            upload_token, args.repo_id, branch, meta, blob_size,
+            base_branch=args.base)
         jobs_page_url = intent.get('jobsPageUrl')
 
         print('uploading')
@@ -132,7 +144,7 @@ parser.add_argument('-L', action='store_true', help='enable debug logging')
 parser.add_argument('--version', action='version', version=VERSION_STRING)
 
 subparsers = parser.add_subparsers(required=True)
-sp = subparsers.add_parser('upload')
+sp = upload_parser = subparsers.add_parser('upload')
 sp.set_defaults(func=upload)
 sp.add_argument('-l', '--lang', choices=['c', 'c++', 'go', 'python'], help='Language to parse')
 sp.add_argument(
@@ -149,6 +161,16 @@ repo_or_tarball.add_argument(
     '--tarball-only',
     action='store_true',
     help='do not upload, create territory_upload.tar.gz output only')
+sp.add_argument(
+    '--pr',
+    metavar='PR-NAME',
+    help='upload the code of a pull request: the build is stored under '
+         'PR-NAME instead of the current branch (needs --base)')
+sp.add_argument(
+    '--base',
+    metavar='BASE-BRANCH',
+    help='the branch the pull request is to be merged into: the build '
+         'starts from the latest build of that branch and is compared with it')
 
 sp = subparsers.add_parser('authenticate')
 sp.set_defaults(func=authenticate)
