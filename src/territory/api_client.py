@@ -19,7 +19,6 @@ DEFAULT_UPLOAD_TOKEN_PATH = user_config_path('Territory') / 'upload_token'
 
 
 def create_build_request(upload_token, repo_id, branch, meta, blob_size, base_branch=None):
-    uploader_api_url = _uploader_api_url()
     body = {
         'repo_id': repo_id,
         'branch': branch,
@@ -28,17 +27,47 @@ def create_build_request(upload_token, repo_id, branch, meta, blob_size, base_br
     }
     if base_branch:
         body['base_branch'] = base_branch
-    response = requests.post(
-        uploader_api_url + '/build-request',
-        json=body,
+    return _request('POST', '/build-request', upload_token, json=body)
+
+
+def list_repos(upload_token):
+    '''The repositories the user owns.'''
+    return _request('GET', '/repos', upload_token, params={'f': 'owned'})
+
+
+def create_repo(upload_token, spec):
+    '''Register a repository; returns its id.'''
+    return _request('POST', '/repos', upload_token, json=spec)['id']
+
+
+def _request(method, path, upload_token, **kwargs):
+    response = requests.request(
+        method,
+        _uploader_api_url() + path,
         headers={
             'Authorization': f'Bearer {upload_token}',
             'User-Agent': f'territory/{__version__}',
-        })
+        },
+        **kwargs)
     if not response.ok:
         print('HTTP status', response.status_code)
-        exit(response.text)
+        message = _error_message(response)
+        if 'upload token' in message:
+            message += '\nRun `territory authenticate` to get a new one.'
+        exit(message)
     return response.json()
+
+
+def _error_message(response):
+    try:
+        body = response.json()
+    except ValueError:
+        return response.text
+    if isinstance(body, dict) and isinstance(body.get('errors'), dict):
+        return '\n'.join(str(e) for e in body['errors'].values())
+    if isinstance(body, dict) and body.get('error'):
+        return str(body['error'])
+    return response.text
 
 
 def download_resource(upload_token, resource, destination):

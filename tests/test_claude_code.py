@@ -177,6 +177,17 @@ def test_repo_id_is_registered_instead_of_the_origin(setup):
     assert setup.added[0][-2:] == ['--header', 'X-Territory-Repo: my-repo']
 
 
+def test_bound_repository_is_registered_instead_of_the_origin(setup):
+    setup.git('init', '-q')
+    setup.git('remote', 'add', 'origin', 'git@github.com:example/project.git')
+    (setup.project / '.territory').mkdir()
+    (setup.project / '.territory/repo.json').write_text('{"id": "bound-id", "name": "project"}')
+
+    setup.run()
+
+    assert setup.added[0][-2:] == ['--header', 'X-Territory-Repo: bound-id']
+
+
 def test_existing_registration_is_kept_unless_replace_is_given(setup):
     setup.run()
 
