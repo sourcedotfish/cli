@@ -19,15 +19,16 @@ class Lang:
         meta['lang'] = 'go'
 
     def _run_go_scanner(self, scan_dir: Path, uim_output_dir: Path, system: bool):
-        scanner_path = environ.get('GOSCAN_PATH')
-        if scanner_path:
-            cmd = [scanner_path]
+        # GOSCAN_DIR: a checkout of the scanner to run instead of the published one
+        scanner_dir = environ.get('GOSCAN_DIR')
+        if scanner_dir:
+            cmd = ['go', 'run', './cmd/territory-go-scanner']
         else:
             cmd = ['go', 'run', GO_SCANNER_PACKAGE]
         if system:
             cmd.append('--system')
         cmd.extend([
-            str(scan_dir),
-            str(uim_output_dir)
+            str(scan_dir.resolve()),
+            str(uim_output_dir.resolve())
         ])
-        check_call(cmd)
+        check_call(cmd, cwd=scanner_dir or None)
