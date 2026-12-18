@@ -13,10 +13,12 @@ import requests
 import tqdm
 
 from .api_client import DEFAULT_UPLOAD_TOKEN_PATH, auth, create_build_request
+from .binding import read_binding
 from .claude_code import DEFAULT_URL, setup_claude
 from .git import find_repo_root, list_repo_files, get_sha, get_commit_message, get_branch
 from . import c, go, python
 from .files import add_path_to_archive
+from .repos import bind, init
 
 
 def main(argv=None):
@@ -43,22 +45,34 @@ class Package:
     upload_token: str | None
 
 
-def upload(args, cwd):
+def index(args, cwd):
     if bool(args.pr) != bool(args.base):
-        upload_parser.error('--pr and --base go together')
+        index_parser.error('--pr and --base go together')
     if args.pr and args.tarball_only:
-        upload_parser.error('--pr needs --repo-id')
+        index_parser.error('--pr does not go with --tarball-only')
+
+    repo_root = find_repo_root(cwd).resolve()
+    print('repository root directory:', repo_root)
+
+    repo_id = args.repo_id
+    lang_name = args.lang
+    if not (repo_id or args.tarball_only):
+        binding = read_binding(repo_root)
+        if binding is None:
+            raise SystemExit(
+                'This checkout is not bound to a SourceFish repository. Run `territory init` '
+                'to register it, `territory bind` to use one you have, or pass --repo-id.')
+        repo_id = binding['id']
+        lang_name = lang_name or binding.get('lang')
+        print(f'repository: {binding.get("name")} ({repo_id})')
 
     upload_token = None
     if not args.tarball_only:
         upload_token = auth(args.upload_token_path)
 
-    repo_root = find_repo_root(cwd).resolve()
-    print('repository root directory:', repo_root)
-
-    if args.lang == 'go':
+    if lang_name == 'go':
         lang = go.Lang()
-    elif args.lang == 'python':
+    elif lang_name == 'python':
         lang = python.Lang()
     else:
         lang = c.Lang()
@@ -122,7 +136,7 @@ def upload(args, cwd):
         print('registering build request')
         blob_size = tarball_path.stat().st_size
         intent = create_build_request(
-            upload_token, args.repo_id, branch, meta, blob_size,
+            upload_token, repo_id, branch, meta, blob_size,
             base_branch=args.base)
         jobs_page_url = intent.get('jobsPageUrl')
 
@@ -145,9 +159,50 @@ parser.add_argument('-L', action='store_true', help='enable debug logging')
 parser.add_argument('--version', action='version', version=VERSION_STRING)
 
 subparsers = parser.add_subparsers(required=True)
-sp = upload_parser = subparsers.add_parser('upload')
-sp.set_defaults(func=upload)
-sp.add_argument('-l', '--lang', choices=['c', 'c++', 'go', 'python'], help='Language to parse')
+
+sp = subparsers.add_parser(
+    'init',
+    help='register this repository on SourceFish',
+    description=
+        'Register the git repository you are in as a new SourceFish '
+        'repository, and bind this checkout to it: `territory index` then '
+        'indexes the code into it. Asks you to confirm its details first.')
+sp.set_defaults(func=init)
+sp.add_argument(
+    '--upload-token-path',
+    type=Path,
+    default=DEFAULT_UPLOAD_TOKEN_PATH)
+
+sp = subparsers.add_parser(
+    'bind',
+    help='index this checkout into one of your SourceFish repositories',
+    description=
+        'Bind this checkout to a SourceFish repository you have: '
+        '`territory index` then indexes the code into it.')
+sp.set_defaults(func=bind)
+sp.add_argument(
+    'name',
+    nargs='?',
+    metavar='REPO-NAME',
+    help='name (or id) of the repository; without it, choose from a list of yours')
+sp.add_argument(
+    '--upload-token-path',
+    type=Path,
+    default=DEFAULT_UPLOAD_TOKEN_PATH)
+
+sp = index_parser = subparsers.add_parser(
+    'index',
+    aliases=['upload'],
+    help='send the code for indexing',
+    description=
+        'Package the code of this checkout and send it for indexing into the '
+        'SourceFish repository it is bound to (see `territory init` and '
+        '`territory bind`).')
+sp.set_defaults(func=index)
+sp.add_argument(
+    '-l', '--lang',
+    choices=['c', 'c++', 'go', 'python'],
+    help='language to parse (default: that of the bound repository, or c)')
 sp.add_argument(
     '--upload-token-path',
     type=Path,
@@ -156,8 +211,10 @@ sp.add_argument(
     '--system',
     action='store_true',
     help='collect system-wide dependencies')
-repo_or_tarball = sp.add_mutually_exclusive_group(required=True)
-repo_or_tarball.add_argument('--repo-id')
+repo_or_tarball = sp.add_mutually_exclusive_group()
+repo_or_tarball.add_argument(
+    '--repo-id',
+    help='index into this repository instead of the one the checkout is bound to')
 repo_or_tarball.add_argument(
     '--tarball-only',
     action='store_true',
@@ -205,9 +262,10 @@ sp.add_argument(
     '--repo-id',
     help=
         'the Territory repository to work on. By default the registration '
-        'carries the URL of this checkout\'s origin remote and the service '
-        'finds the repository indexed from it; with --scope user it carries '
-        'nothing and Claude picks the repository')
+        'carries the repository this checkout is bound to (see `territory '
+        'init`), or else the URL of its origin remote and the service finds '
+        'the repository indexed from it; with --scope user it carries nothing '
+        'and Claude picks the repository')
 sp.add_argument(
     '--replace',
     action='store_true',

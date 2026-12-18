@@ -14,6 +14,7 @@ import shlex
 import requests
 
 from . import __version__
+from .binding import find_binding
 from .git import get_origin
 
 
@@ -118,6 +119,9 @@ def repository(args, cwd):
     if args.scope == 'user':
         # One registration for every project: no single repository fits.
         return None
+    binding = find_binding(cwd)
+    if binding:
+        return binding['id']
     origin = get_origin(cwd)
     if origin is None:
         return None

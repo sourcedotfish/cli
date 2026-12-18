@@ -22,24 +22,7 @@ go mod download
 If you created a virtualenv for your project, we recommend you install and run `territory` with
 it activated.
 
-## 2. Add a new repo in the territory.dev interface
-
-Go to settings,
-
-![](./doc/Screenshot%202024-08-22%20at%2008.54.51.png)
-
-find the "[Add](https://app.territory.dev/repos/new)" button under
-Repositories,
-
-![](./doc/Screenshot%202024-08-22%20at%2008.56.12.png)
-
-enter repository details, choose the "Uploaded" option, and select the appropriate language (C/C++ or Go),
-
-![](./doc/Screenshot%202024-08-22%20at%2008.57.26.png)
-
-create the new repository by clicking "Save".
-
-## 3. Install the client
+## 2. Install the client
 
 Install with pip within a Python virtualenv:
 
@@ -47,35 +30,58 @@ Install with pip within a Python virtualenv:
 pip install territory
 ```
 
-## 4. Run the upload
+## 3. Register the repository
+
+In your git repository run:
+
+```bash
+territory init
+```
+
+It reads the repository's root directory and `origin` remote, suggests a name
+and the language (C/C++, Go or Python), and asks you to confirm them before it
+registers the repository.  Repositories are public: anyone can browse the code
+you index.
+
+The first time you use the client, it opens the web browser, where you are
+asked to authorize the client.
+
+If the repository is registered already, because you added it in the web app
+or ran `territory init` in another checkout, bind this checkout to it instead:
+
+```bash
+territory bind my-repo
+```
+
+Without a name, `territory bind` lists your repositories to choose from.
+
+Both commands keep the repository's id in `.territory/repo.json` in the root of
+your checkout, where the commands below find it.
+
+## 4. Index the code
 
 ### For C/C++ Projects
 In the directory containing `compile_commands.json` run:
 
 ```bash
-territory upload --repo-id $YOUR_REPOSITORY_ID -l c
+territory index
 ```
 
 ### For Go and Python Projects
 In your git repository run:
 
 ```bash
-# Go:
-territory upload --repo-id $YOUR_REPOSITORY_ID -l go
-
-# Python:
-territory upload --repo-id $YOUR_REPOSITORY_ID -l python
+territory index
 ```
 We will scan the repo for modules, package parse results and send the code
 for indexing.
 
-The specific command containing the repository ID can be found in repository
-settings under "Recent builds".
-
-First time you use the client, we will open the web browser and you will be
-asked to authenticate the client in the web app.
-
 Once the upload finishes, indexing will start.
+
+`territory index` parses the language the repository was registered with;
+`-l c`, `-l go` or `-l python` overrides it.  With `--repo-id ID` it indexes
+into another of your repositories than the bound one.  `territory upload`, the
+command's previous name, still works.
 
 
 Non-interactive authentication
@@ -90,10 +96,12 @@ the necessary token manually.
 2.  Create a new token and save its text to a file.
 3.  Point the CLI to the file by adding the `--upload-token-path`, e.g.:
     ```
-    territory upload \
-        --upload-token-path /path/to/token \
-        --repo-id $YOUR_REPOSITORY_ID
+    territory bind my-repo --upload-token-path /path/to/token
+    territory index --upload-token-path /path/to/token
     ```
+    A fresh checkout, such as a CI build's, is not bound to a repository:
+    run `territory bind` in it as above, pass `--repo-id` to
+    `territory index`, or commit `.territory/repo.json`.
 
 
 Using Territory from Claude Code
@@ -111,8 +119,8 @@ Territory's MCP service.  Once it is connected, Claude can:
 
 ## 1. Index the repository
 
-Upload the repository as described above.  Claude sees the code as of the
-commit you uploaded, so upload again after larger changes.  It is told which
+Index the repository as described above.  Claude sees the code as of the
+commit you indexed, so run `territory index` again after larger changes.  It is told which
 commit that is, so it can compare it with your checkout.
 
 ## 2. Connect Claude Code
@@ -125,13 +133,14 @@ territory setup-claude
 
 This checks that the service answers and registers it with Claude Code under
 the name `territory` (it runs `claude mcp add` for you and prints the
-command).  The registration carries the URL of the checkout's `origin` remote,
-without any user name or password in it, which is how the service knows which
-indexed repository you mean.
+command).  The registration carries the repository the checkout is bound to,
+or in a checkout that is not bound, the URL of its `origin` remote without any
+user name or password in it, which is how the service knows which indexed
+repository you mean.
 
 | Option            | Meaning                                                              |
 | ----------------- | -------------------------------------------------------------------- |
-| `--repo-id ID`    | Work on this Territory repository, instead of the one found by the checkout's `origin`. |
+| `--repo-id ID`    | Work on this Territory repository, instead of the bound one or the one found by the checkout's `origin`. |
 | `--scope local`   | Default: connect in this directory only, private to you.             |
 | `--scope user`    | Connect in all your projects.  No repository is registered then (unless you give `--repo-id`): Claude selects it by the checkout it runs in. |
 | `--scope project` | Write the connection to `.mcp.json` in this directory, to commit and share.  Claude Code asks each person to approve it. |

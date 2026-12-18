@@ -2,8 +2,10 @@ from io import BytesIO
 from pathlib import Path
 from subprocess import check_call
 from threading import Thread
+from types import SimpleNamespace
 from unittest.mock import ANY
 from wsgiref.simple_server import make_server
+import json
 import tarfile
 
 from flask import Flask, request
@@ -96,7 +98,7 @@ def test_upload(mock_authserver, monkeypatch, tmp_path, lang):
 
     main([
         '-C', str(repo_path),
-        'upload',
+        'index',
         '--upload-token-path', str(tmp_path / 'upload_token'),
         '--repo-id', 'test_repo_id',
         '-l', lang
@@ -133,7 +135,7 @@ def test_upload_pull_request(mock_authserver, monkeypatch, tmp_path):
 
     main([
         '-C', str(repo_path),
-        'upload',
+        'upload',   # the old name of index
         '--upload-token-path', str(tmp_path / 'upload_token'),
         '--repo-id', 'test_repo_id',
         '-l', 'python',
@@ -152,7 +154,7 @@ def test_upload_pull_request(mock_authserver, monkeypatch, tmp_path):
 ])
 def test_pull_request_arguments(tmp_path, capsys, args):
     with pytest.raises(SystemExit):
-        main(['-C', str(tmp_path), 'upload', '-l', 'python', *args])
+        main(['-C', str(tmp_path), 'index', '-l', 'python', *args])
 
     assert '--pr' in capsys.readouterr().err
     assert not (tmp_path / 'territory_upload.tar.gz').exists()
@@ -165,7 +167,7 @@ def test_tarball_only(tmp_path, lang):
 
     main([
         '-C', str(repo_path),
-        'upload',
+        'index',
         '--upload-token-path', str(tmp_path / 'upload_token'),
         '--tarball-only',
         '-l', lang
@@ -184,11 +186,166 @@ def test_tarball_only(tmp_path, lang):
             ])
 
 
+@pytest.fixture
+def answers(monkeypatch):
+    '''Answers for the questions the CLI asks, in order; `asked` has the questions.'''
+    answers = SimpleNamespace(given=[], asked=[])
+
+    def fake_input(prompt):
+        answers.asked.append(prompt)
+        if not answers.given:
+            raise EOFError
+        return answers.given.pop(0)
+
+    monkeypatch.setattr('builtins.input', fake_input)
+    return answers
+
+
+@pytest.fixture
+def api(mock_authserver, monkeypatch, tmp_path):
+    '''The mock API, and a token for it in tmp_path/upload_token.'''
+    monkeypatch.setenv('TERRITORY_UPLOAD_API', mock_authserver.location)
+    (tmp_path / 'upload_token').write_text('testtoken')
+    return mock_authserver
+
+
+def run(repo_path, *args):
+    main(['-C', str(repo_path), *args, '--upload-token-path', str(repo_path.parent / 'upload_token')])
+
+
+def binding(repo_path):
+    return json.loads((repo_path / '.territory/repo.json').read_text())
+
+
+REPOS = [
+    {'id': 'r1', 'name': 'one', 'lang': 'go', 'origin': 'https://example.com/one.git'},
+    {'id': 'r2', 'name': 'two', 'lang': 'python'},
+]
+
+
+def test_init_then_index(api, tmp_path, answers, capsys):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    check_call(['git', '-C', repo_path, 'remote', 'add', 'origin',
+                'https://me:secret@example.com/team/My.Project.git'])
+    api.repos = [{'id': 'r1', 'name': 'taken', 'lang': 'c'}]
+    answers.given = ['', 'taken', 'my_project', '', 'y']
+
+    run(repo_path, 'init')
+
+    assert answers.asked == [
+        "Origin ('-' for none) [https://example.com/team/My.Project.git]: ",
+        'Repository name [My-Project]: ',
+        'Repository name [My-Project]: ',
+        'Language (c, go, python) [python]: ',
+        'Register my_project (python, https://example.com/team/My.Project.git)? [Y/n] ',
+    ]
+    assert 'territory bind taken' in capsys.readouterr().out
+    assert api.created == [{
+        'name': 'my_project',
+        'public': True,
+        'manual': True,
+        'lang': 'python',
+        'origin': 'https://example.com/team/My.Project.git',
+    }]
+    assert binding(repo_path) == {'id': 'new_repo_id', 'name': 'my_project', 'lang': 'python'}
+
+    api.expected_build_request = {**BUILD_REQUESTS['python'], 'repo_id': 'new_repo_id'}
+    run(repo_path, 'index')
+    assert api.upload_intent_created is True
+    assert len(api.uploaded) == 1
+
+
+def test_init_declined(api, tmp_path, answers):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')     # no origin
+    answers.given = ['', '', 'go', 'n']
+
+    run(repo_path, 'init')
+
+    assert answers.asked == [
+        'Origin (Enter for none): ',
+        'Repository name [repo]: ',
+        'Language (c, go, python) [python]: ',
+        'Register repo (go)? [Y/n] ',
+    ]
+    assert api.created == []
+    assert not (repo_path / '.territory').exists()
+
+
+def test_init_in_a_bound_checkout(api, tmp_path, answers):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    (repo_path / '.territory').mkdir()
+    (repo_path / '.territory/repo.json').write_text('{"id": "r0", "name": "old", "lang": "c"}')
+    answers.given = ['']
+
+    run(repo_path, 'init')
+
+    assert answers.asked == [
+        'This checkout is bound to old (r0) already. Register a new repository anyway? [y/N] ']
+    assert api.created == []
+    assert binding(repo_path)['id'] == 'r0'
+
+
+@pytest.mark.parametrize('name', ['two', 'r2'])
+def test_bind_by_name_or_id(api, tmp_path, name):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    api.repos = REPOS
+
+    run(repo_path, 'bind', name)
+
+    assert binding(repo_path) == {'id': 'r2', 'name': 'two', 'lang': 'python'}
+
+
+def test_bind_chosen_from_a_list(api, tmp_path, answers, capsys):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    api.repos = REPOS
+    answers.given = ['3', '1']
+
+    run(repo_path, 'bind')
+
+    out = capsys.readouterr().out
+    assert '   1. one  [go]  https://example.com/one.git  (r1)\n' in out
+    assert '   2. two  [python]  (r2)\n' in out
+    assert 'Enter a number from 1 to 2.' in out
+    assert binding(repo_path) == {'id': 'r1', 'name': 'one', 'lang': 'go'}
+
+
+@pytest.mark.parametrize('repos, message', [
+    (REPOS, 'You have no repository named three'),
+    (REPOS + [{'id': 'r3', 'name': 'two'}], 'Several of your repositories are named two'),
+])
+def test_bind_by_name_fails(api, tmp_path, repos, message):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    api.repos = repos
+
+    with pytest.raises(SystemExit, match=message):
+        run(repo_path, 'bind', 'three' if repos == REPOS else 'two')
+
+    assert not (repo_path / '.territory').exists()
+
+
+def test_index_needs_a_bound_repository(api, tmp_path):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+
+    with pytest.raises(SystemExit, match='territory init'):
+        run(repo_path, 'index')
+
+    assert api.upload_intent_created is False
+
+
 class ApiMock:
     def __init__(self):
         self.upload_intent_created = False
         self.uploaded = []
         self.len = None
+        self.repos = []     # the user's repositories
+        self.created = []   # bodies of the requests to create one
         self.expected_build_request = {
             'repo_id': 'test_repo_id',
             'branch': 'main',
@@ -234,6 +391,18 @@ def mock_authserver():
         assert len(request.data) == api.len
         assert request.headers['x-some-header'] == 'foo'
         return 'OK', 201
+
+    @app.route('/repos', methods=['GET'])
+    def list_repos():
+        assert request.authorization.token == 'testtoken'
+        assert request.args.getlist('f') == ['owned']
+        return api.repos
+
+    @app.route('/repos', methods=['POST'])
+    def create_repo():
+        assert request.authorization.token == 'testtoken'
+        api.created.append(request.json)
+        return {'id': 'new_repo_id', 'message': 'Repository created successfully'}, 201
 
     server = make_server('localhost', 6969, app)
     thread = Thread(target=server.serve_forever)
