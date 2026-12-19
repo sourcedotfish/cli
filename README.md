@@ -56,7 +56,9 @@ territory init --yes --name my-repo --lang c --public
 The first time you use the client, it opens the web browser, where you sign in
 and authorize it.  `territory login` does that on its own; `territory login
 --force` signs in again, to use another account or to replace an upload token
-you revoked in the web app.
+you revoked in the web app.  `territory logout` removes your sign-in and the
+upload token from this computer; the token stays valid until you revoke it in
+the web app.
 
 If the repository is registered already, because you added it in the web app
 or ran `territory init` in another checkout, bind this checkout to it instead:

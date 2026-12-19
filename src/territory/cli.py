@@ -14,14 +14,14 @@ import tarfile
 import requests
 import tqdm
 
-from .api_client import auth, create_build_request
+from .api_client import auth, create_build_request, default_upload_token_path
 from .binding import find_root, read_binding
 from .claude_code import DEFAULT_URL, mcp_headers, setup_claude
 from .git import list_repo_files, get_sha, get_commit_message, get_branch
 from . import c, go, python
 from .files import add_path_to_archive
 from .repos import bind, init, status
-from .signin import SignInRejected, app_url, login, signed_in
+from .signin import SignInRejected, app_url, credentials_path, login, signed_in
 
 
 def main(argv=None):
@@ -174,6 +174,21 @@ def sign_in(args, cwd):
     auth(args.upload_token_path)
 
 
+def sign_out(args, cwd):
+    '''Forget the sign-in and the upload token kept on this computer.'''
+    app = app_url()
+    creds = signed_in(app)
+    token_path = args.upload_token_path or default_upload_token_path()
+    removed = [p for p in (credentials_path(app), token_path) if p.is_file()]
+    for path in removed:
+        path.unlink()
+        print(f'removed {path}')
+    if creds is not None:
+        print('Signed out', creds.user_name)
+    elif not removed:
+        print('Not signed in')
+
+
 UPLOAD_TOKEN_HELP = (
     'file with the upload token to use (default: one made with your sign-in, '
     'kept with your configuration)')
@@ -296,6 +311,19 @@ sp.add_argument(
     '--upload-token-path',
     type=Path,
     help=UPLOAD_TOKEN_HELP)
+
+sp = subparsers.add_parser(
+    'logout',
+    help='sign out on this computer',
+    description=
+        'Remove the sign-in and the upload token kept on this computer. The '
+        'token stays valid until you revoke it in the web app.')
+sp.set_defaults(func=sign_out)
+sp.add_argument(
+    '--upload-token-path',
+    type=Path,
+    help='file with the upload token to remove (default: the one kept with '
+        'your configuration)')
 
 sp = subparsers.add_parser(
     'mcp-headers',
