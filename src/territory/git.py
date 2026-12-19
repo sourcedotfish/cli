@@ -1,14 +1,18 @@
+from pathlib import Path
 from subprocess import check_output, run
 
-from .files import find_in_ancestors
 
+def get_toplevel(dir) -> Path | None:
+    '''Root of the git checkout `dir` is in; None outside of one.'''
+    result = run(['git', 'rev-parse', '--show-toplevel'], cwd=dir, capture_output=True, text=True)
+    return Path(result.stdout.strip()) if result.returncode == 0 else None
 
 
 def find_repo_root(p):
-    try:
-        return find_in_ancestors(p, lambda p: (p / '.git').is_dir(), highest=True)
-    except FileNotFoundError:
+    root = get_toplevel(p)
+    if root is None:
         raise SystemExit('not a git repository')
+    return root
 
 
 def list_repo_files(dir):

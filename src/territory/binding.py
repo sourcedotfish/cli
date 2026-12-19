@@ -1,7 +1,9 @@
 '''The SourceFish repository a checkout is bound to.
 
-`territory init` and `territory bind` keep its id in `.territory/repo.json` at
-the root of the checkout, where the other commands look for it.
+`territory init` and `territory bind` keep its id in `.territory/repo.json` in
+the repository's root directory, which `init` asks the user to confirm. The
+other commands look for it in the directory they run in and those above, and
+take the directory it is in for the root.
 '''
 from pathlib import Path
 import json
@@ -26,13 +28,23 @@ def read_binding(repo_root: Path) -> dict | None:
     return binding
 
 
+def find_bound_root(cwd: Path) -> Path | None:
+    '''The nearest directory at or above `cwd` with a binding.'''
+    for d in [cwd, *cwd.parents]:
+        if (d / BINDING_PATH).is_file():
+            return d
+    return None
+
+
+def find_root(cwd: Path) -> Path:
+    '''The repository root for a command run in `cwd`: the bound directory, else the git checkout's.'''
+    return find_bound_root(cwd) or find_repo_root(cwd)
+
+
 def find_binding(cwd: Path) -> dict | None:
-    '''The binding of the checkout `cwd` is in; None outside of one.'''
-    try:
-        repo_root = find_repo_root(cwd)
-    except SystemExit:
-        return None
-    return read_binding(repo_root)
+    '''The binding of the repository `cwd` is in; None outside of one.'''
+    root = find_bound_root(cwd)
+    return read_binding(root) if root else None
 
 
 def write_binding(repo_root: Path, repo: dict):

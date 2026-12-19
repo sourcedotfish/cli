@@ -2,16 +2,10 @@ from pathlib import Path
 import tarfile
 
 
-def find_in_ancestors(p: Path, f, highest=False):
-    found = None
+def find_in_ancestors(p: Path, f):
     for p in [p, *p.parents]:
         if f(p):
-            if highest:
-                found = p
-            else:
-                return p.resolve()
-    if found:
-        return found
+            return p.resolve()
     raise FileNotFoundError()
 
 

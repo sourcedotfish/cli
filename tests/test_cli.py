@@ -206,11 +206,18 @@ def api(mock_authserver, monkeypatch, tmp_path):
     '''The mock API, and a token for it in tmp_path/upload_token.'''
     monkeypatch.setenv('TERRITORY_UPLOAD_API', mock_authserver.location)
     (tmp_path / 'upload_token').write_text('testtoken')
+
+    def no_browser(*args, **kwargs):
+        raise AssertionError('the CLI asked for a token through the browser')
+    monkeypatch.setattr('webbrowser.open', no_browser)
+
     return mock_authserver
 
 
 def run(repo_path, *args):
-    main(['-C', str(repo_path), *args, '--upload-token-path', str(repo_path.parent / 'upload_token')])
+    # with the token the api fixture wrote above the repositories
+    token_path = next(d / 'upload_token' for d in repo_path.parents if (d / 'upload_token').exists())
+    main(['-C', str(repo_path), *args, '--upload-token-path', str(token_path)])
 
 
 def binding(repo_path):
@@ -229,11 +236,12 @@ def test_init_then_index(api, tmp_path, answers, capsys):
     check_call(['git', '-C', repo_path, 'remote', 'add', 'origin',
                 'https://me:secret@example.com/team/My.Project.git'])
     api.repos = [{'id': 'r1', 'name': 'taken', 'lang': 'c'}]
-    answers.given = ['', 'taken', 'my_project', '', 'y']
+    answers.given = ['', '', 'taken', 'my_project', '', 'y']
 
     run(repo_path, 'init')
 
     assert answers.asked == [
+        f'Repository root directory [{repo_path.resolve()}]: ',
         "Origin ('-' for none) [https://example.com/team/My.Project.git]: ",
         'Repository name [My-Project]: ',
         'Repository name [My-Project]: ',
@@ -259,11 +267,12 @@ def test_init_then_index(api, tmp_path, answers, capsys):
 def test_init_declined(api, tmp_path, answers):
     repo_path = tmp_path / 'repo'
     init_repo(repo_path, lang='python')     # no origin
-    answers.given = ['', '', 'go', 'n']
+    answers.given = ['', '', '', 'go', 'n']
 
     run(repo_path, 'init')
 
     assert answers.asked == [
+        f'Repository root directory [{repo_path.resolve()}]: ',
         'Origin (Enter for none): ',
         'Repository name [repo]: ',
         'Language (c, go, python) [python]: ',
@@ -278,14 +287,64 @@ def test_init_in_a_bound_checkout(api, tmp_path, answers):
     init_repo(repo_path, lang='python')
     (repo_path / '.territory').mkdir()
     (repo_path / '.territory/repo.json').write_text('{"id": "r0", "name": "old", "lang": "c"}')
-    answers.given = ['']
+    answers.given = ['', '']
 
     run(repo_path, 'init')
 
+    root = repo_path.resolve()
     assert answers.asked == [
-        'This checkout is bound to old (r0) already. Register a new repository anyway? [y/N] ']
+        f'Repository root directory [{root}]: ',
+        f'{root} is bound to old (r0) already. Register a new repository anyway? [y/N] ']
     assert api.created == []
     assert binding(repo_path)['id'] == 'r0'
+
+
+def nested_checkouts(tmp_path):
+    '''A git checkout, and another inside it.'''
+    outer = tmp_path / 'outer'
+    init_repo(outer, lang='python')
+    inner = outer / 'inner'
+    init_repo(inner, lang='python')
+    return outer.resolve(), inner.resolve()
+
+
+def test_init_with_another_root(api, tmp_path, answers, capsys):
+    outer, inner = nested_checkouts(tmp_path)
+    answers.given = ['nope', '..', '', '', '', 'y']
+
+    run(inner, 'init')
+
+    assert answers.asked[:3] == [
+        f'Repository root directory [{inner}]: ',
+        f'Repository root directory [{inner}]: ',
+        'Origin (Enter for none): ',
+    ]
+    assert f'{inner}/nope is not a directory in a git repository.' in capsys.readouterr().out
+    assert api.created[0]['name'] == 'outer'
+    assert binding(outer)['id'] == 'new_repo_id'
+    assert not (inner / '.territory').exists()
+
+    # run inside, it finds the root above
+    api.expected_build_request = {
+        **BUILD_REQUESTS['python'],
+        'repo_id': 'new_repo_id',
+        'meta': {**BUILD_REQUESTS['python']['meta'], 'repo_root': str(outer)},
+    }
+    run(inner, 'index')
+    assert api.upload_intent_created is True
+
+
+def test_nested_checkout_is_a_root_of_its_own(api, tmp_path):
+    outer, inner = nested_checkouts(tmp_path)
+    api.repos = REPOS
+
+    run(inner, 'index', '--tarball-only', '-l', 'python')
+    run(inner, 'bind', 'two')
+
+    assert (inner / 'territory_upload.tar.gz').exists()
+    assert not (outer / 'territory_upload.tar.gz').exists()
+    assert binding(inner)['id'] == 'r2'
+    assert not (outer / '.territory').exists()
 
 
 @pytest.mark.parametrize('name', ['two', 'r2'])

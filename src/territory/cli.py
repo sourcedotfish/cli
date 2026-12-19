@@ -13,9 +13,9 @@ import requests
 import tqdm
 
 from .api_client import DEFAULT_UPLOAD_TOKEN_PATH, auth, create_build_request
-from .binding import read_binding
+from .binding import find_root, read_binding
 from .claude_code import DEFAULT_URL, setup_claude
-from .git import find_repo_root, list_repo_files, get_sha, get_commit_message, get_branch
+from .git import list_repo_files, get_sha, get_commit_message, get_branch
 from . import c, go, python
 from .files import add_path_to_archive
 from .repos import bind, init
@@ -51,7 +51,7 @@ def index(args, cwd):
     if args.pr and args.tarball_only:
         index_parser.error('--pr does not go with --tarball-only')
 
-    repo_root = find_repo_root(cwd).resolve()
+    repo_root = find_root(cwd).resolve()
     print('repository root directory:', repo_root)
 
     repo_id = args.repo_id
