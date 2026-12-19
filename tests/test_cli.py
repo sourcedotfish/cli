@@ -7,11 +7,13 @@ from unittest.mock import ANY
 from wsgiref.simple_server import make_server
 import json
 import tarfile
+import time
 
 from flask import Flask, request
 import pytest
 
 from territory.cli import main
+from territory.signin import Credentials
 from territory_testlib import init_repo
 from test_claude_code import TOKEN
 from test_signin import authorize_in_thread
@@ -577,6 +579,33 @@ def test_status_of_c_without_a_database(api, tmp_path, capsys):
     info = status_json(repo_path, capsys)
     assert info['compilation_databases'] == []
     assert any('compile_commands.json' in step for step in info['next_steps'])
+
+
+def sign_in_as_ada(tmp_path):
+    Credentials(id_token=TOKEN, refresh_token='refresh-1', api_key='key',
+                expires_at=time.time() + 3600, path=tmp_path / 'credentials.json').save()
+    (tmp_path / 'upload_token').write_text('oldtoken')
+
+
+def test_login_when_signed_in_keeps_the_sign_in_and_token(api, tmp_path, capsys):
+    sign_in_as_ada(tmp_path)
+
+    main(['login', '--upload-token-path', str(tmp_path / 'upload_token')])
+
+    assert 'Signed in as ada@example.com' in capsys.readouterr().out
+    assert (tmp_path / 'upload_token').read_text() == 'oldtoken'
+
+
+def test_login_force_signs_in_again_and_replaces_the_token(api, tmp_path, monkeypatch):
+    sign_in_as_ada(tmp_path)
+    opened = []
+    authorize = authorize_in_thread()
+    monkeypatch.setattr('webbrowser.open', lambda url: opened.append(url) or authorize(url))
+
+    main(['login', '--force', '--upload-token-path', str(tmp_path / 'upload_token')])
+
+    assert len(opened) == 1
+    assert (tmp_path / 'upload_token').read_text() == 'testtoken'
 
 
 class ApiMock:

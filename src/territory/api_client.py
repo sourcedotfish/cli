@@ -44,7 +44,7 @@ def _request(method, path, token, **kwargs):
         print('HTTP status', response.status_code)
         message = _error_message(response)
         if 'upload token' in message:
-            message += '\nRun `territory authenticate` to get a new one.'
+            message += '\nRun `territory login --force` to get a new one.'
         elif 'display name' in message:
             message += f' in the web app ({app_url()}), then run this again.'
         exit(message)
