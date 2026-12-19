@@ -1,28 +1,30 @@
 from dataclasses import dataclass
-from hashlib import blake2b
 from multiprocessing import cpu_count
 from multiprocessing.pool import Pool
-from os import environ
+from os import environ, walk
 from pathlib import Path
 from subprocess import DEVNULL, PIPE, run
 import json
+import os.path
 import re
 import shlex
 
 import tqdm
 
-from .files import find_in_ancestors
-
 
 class Lang:
     def prepare_package(self, package):
-        self.compile_commands_dir = find_compile_commands_dir(package.work_dir)
-        print('compilation database:', self.compile_commands_dir / 'compile_commands.json')
-
-        self.cc_path = self.compile_commands_dir / 'compile_commands.json'
-        cc_data = read_compile_commands(self.cc_path)
-        cc_files = collect_details(package.temp_dir, self.compile_commands_dir, cc_data)
+        databases = find_compile_commands(package.repo_root, package.work_dir)
+        cc_data = merge_compile_commands(databases)
+        if not cc_data:
+            raise SystemExit('no compile commands for files that exist')
+        cc_files = collect_details(package.temp_dir, cc_data)
         package.captured_files.update(cc_files)
+        # the merged commands take the place of the first database, where the
+        # builder reads them
+        self.cc_path = databases[0]
+        # where git tracks it, the original would follow it into the tarball
+        package.captured_files.discard(self.cc_path)
         self.gen_ccs_path = Path(package.temp_dir, 'compile_commands.json')
         with self.gen_ccs_path.open('w') as f:
             json.dump(cc_data, f, indent=4)
@@ -31,15 +33,56 @@ class Lang:
         output.add(self.gen_ccs_path, arcname=self.cc_path)
 
     def add_to_meta(self, meta):
-        meta['compile_commands_dir'] = str(self.compile_commands_dir)
+        meta['compile_commands_dir'] = str(self.cc_path.parent)
         meta['lang'] = 'c'
 
 
-def find_compile_commands_dir(p):
-    try:
-        return find_in_ancestors(p, lambda p: (p / 'compile_commands.json').exists())
-    except FileNotFoundError:
-        raise SystemExit('no compile_commands.json found')
+def find_compile_commands(repo_root: Path, work_dir: Path) -> list[Path]:
+    '''Every compile_commands.json in the repository: first those in `work_dir`
+    and above it, the nearest first, then the others, the shallowest first.'''
+    found = []
+    for dir, subdirs, files in walk(repo_root):
+        subdirs[:] = sorted(d for d in subdirs if d != '.git')
+        if 'compile_commands.json' in files:
+            found.append(Path(dir, 'compile_commands.json'))
+    if not found:
+        raise SystemExit(f'no compile_commands.json in {repo_root}')
+
+    def order(db):
+        if work_dir.is_relative_to(db.parent):
+            return (0, -len(db.parts), str(db))
+        return (1, len(db.parts), str(db))
+    found.sort(key=order)
+    for db in found:
+        print('compilation database:', db)
+    return found
+
+
+def merge_compile_commands(databases: list[Path]) -> list[dict]:
+    '''The commands of all the databases for files that exist. A file that
+    several databases compile is taken from the first of them.'''
+    merged = []
+    taken = set()
+    for db in databases:
+        try:
+            commands = read_compile_commands(db)
+        except (OSError, ValueError, AttributeError, KeyError, TypeError) as e:
+            print(f'skipping {db}: {e!r}')
+            continue
+        files = set()
+        skipped = 0
+        for cmd in commands:
+            source = Path(os.path.normpath(Path(cmd['directory'], cmd['file'])))
+            if source in taken or not source.is_file():
+                skipped += 1
+                continue
+            files.add(source)
+            merged.append(cmd)
+        taken |= files
+        if skipped:
+            print(f'{db}: skipped {skipped} of {len(commands)} commands, for files that '
+                  'are missing or compiled by an earlier database')
+    return merged
 
 
 def read_compile_commands(cc_path):
@@ -47,6 +90,8 @@ def read_compile_commands(cc_path):
         cc_data = json.load(f)
 
     for cc in cc_data:
+        # a relative directory is relative to the database's
+        cc['directory'] = str(Path(cc_path.parent, cc.get('directory', '.')))
         try:
             cmd_str = cc.pop('command')
         except KeyError:
@@ -56,7 +101,7 @@ def read_compile_commands(cc_path):
     return cc_data
 
 
-def collect_details(tmp_dir, cc_dir, cc_data):
+def collect_details(tmp_dir, cc_data):
     if 'CORES' in environ:
         procs = int(environ['CORES'])
     else:
@@ -75,12 +120,11 @@ def collect_details(tmp_dir, cc_dir, cc_data):
             print('error:', e)
             progr.update(1)
         for i, cmd in enumerate(cc_data):
-            dir_ = cmd.get('directory') or cc_dir
-            p = Path(dir_, cmd['file'])
+            p = Path(cmd['directory'], cmd['file'])
             dep_paths.add(p)
             pool.apply_async(
                 _query_details,
-                (i, cc_dir, tmp_dir, cmd),
+                (i, tmp_dir, cmd),
                 {},
                 callback=_cb,
                 error_callback=_ecb)
@@ -127,7 +171,7 @@ def parse_vee(text) -> Vee:
     return vee
 
 
-def _query_details(index: int, cc_dir: Path, tmp_dir: Path, compilation_command):
+def _query_details(index: int, tmp_dir: Path, compilation_command):
     q_arguments = compilation_command['arguments'][:]
 
     q_arguments = remove_arg(q_arguments, '-c', 1)
@@ -140,12 +184,13 @@ def _query_details(index: int, cc_dir: Path, tmp_dir: Path, compilation_command)
 
     deps_dir = tmp_dir / 'deps'
     deps_dir.mkdir(parents=True, exist_ok=True)
-    deps_file = deps_dir / (blake2b(compilation_command['file'].encode()).hexdigest() + '.d')
+    # one per command: a file may be compiled by several
+    deps_file = deps_dir / f'{index}.d'
 
     q_arguments = [q_arguments[0], '-E', '-MD', '-MF' + str(deps_file), *q_arguments[1:], '-v', '-o', '/dev/null', '-Wno-error']
     completion = run(
         q_arguments,
-        cwd=compilation_command.get('directory') or cc_dir,
+        cwd=compilation_command['directory'],
         stderr=PIPE,
         stdin=DEVNULL,
         text=True)
@@ -185,9 +230,7 @@ def _query_details(index: int, cc_dir: Path, tmp_dir: Path, compilation_command)
         lines = [l.rstrip('\\') for l in deps.splitlines()]
         files = shlex.split(' '.join(lines))
 
-        dir_ = compilation_command.get('directory') or cc_dir
-
-        return index, {Path(dir_, f) for f in files}, arguments
+        return index, {Path(compilation_command['directory'], f) for f in files}, arguments
     else:
         print('no dependencies recorded for', compilation_command['file'])
 

@@ -2,19 +2,6 @@ from pathlib import Path
 import tarfile
 
 
-def find_in_ancestors(p: Path, f, highest=False):
-    found = None
-    for p in [p, *p.parents]:
-        if f(p):
-            if highest:
-                found = p
-            else:
-                return p.resolve()
-    if found:
-        return found
-    raise FileNotFoundError()
-
-
 def add_path_to_archive(added: set[Path], archive: tarfile.TarFile, path: Path):
     '''Adds a file to archive, ensuring symlinks are preserved and paths normalized'''
     stk = list(path.parts)

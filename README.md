@@ -38,9 +38,9 @@ In your git repository run:
 territory init
 ```
 
-It reads the repository's root directory and `origin` remote, suggests a name
-and the language (C/C++, Go or Python), and asks you to confirm them before it
-registers the repository.  Repositories are public: anyone can browse the code
+It asks you to confirm the repository's root directory (by default the root of
+the git checkout you are in), its `origin` remote, a name and the language
+(C/C++, Go or Python), suggesting each, before it registers the repository.  Repositories are public: anyone can browse the code
 you index.
 
 The first time you use the client, it opens the web browser, where you are
@@ -55,26 +55,23 @@ territory bind my-repo
 
 Without a name, `territory bind` lists your repositories to choose from.
 
-Both commands keep the repository's id in `.territory/repo.json` in the root of
-your checkout, where the commands below find it.
+Both commands keep the repository's id in `.territory/repo.json` in the
+repository's root directory.  The commands below look for it in the directory
+you run them in and those above it.
 
 ## 4. Index the code
 
-### For C/C++ Projects
-In the directory containing `compile_commands.json` run:
-
-```bash
-territory index
-```
-
-### For Go and Python Projects
 In your git repository run:
 
 ```bash
 territory index
 ```
-We will scan the repo for modules, package parse results and send the code
-for indexing.
+
+For C/C++ it uses every `compile_commands.json` in the repository, those in
+build directories included.  Where several of them compile the same file, the
+one in the directory you run it in, or nearest above it, counts.  For Go and
+Python we will scan the repo for modules, package parse results and send the
+code for indexing.
 
 Once the upload finishes, indexing will start.
 

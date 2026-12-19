@@ -4,9 +4,9 @@ from pathlib import Path
 import re
 
 from .api_client import auth, create_repo, list_repos
-from .binding import read_binding, write_binding
+from .binding import find_root, read_binding, write_binding
 from .claude_code import without_credentials
-from .git import find_repo_root, get_origin, list_repo_files
+from .git import get_origin, get_toplevel, list_repo_files
 
 
 LANGS = ['c', 'go', 'python']
@@ -22,18 +22,24 @@ EXTENSION_LANGS = {
 
 
 def init(args, cwd):
-    repo_root = find_repo_root(cwd).resolve()
+    default_root = find_root(cwd).resolve()
     upload_token = auth(args.upload_token_path)
     taken = {r['name']: r['id'] for r in list_repos(upload_token)}
 
+    print('Registering a new repository on SourceFish. Press Enter to accept the value in brackets.')
+
+    def check_root(answer):
+        root = (cwd / Path(answer).expanduser()).resolve()
+        if not root.is_dir() or get_toplevel(root) is None:
+            raise ValueError(f'{root} is not a directory in a git repository.')
+        return root
+    repo_root = ask('Repository root directory', str(default_root), check_root)
+
     bound = read_binding(repo_root)
     if bound and not confirm(
-            f'This checkout is bound to {bound.get("name")} ({bound["id"]}) already. '
+            f'{repo_root} is bound to {bound.get("name")} ({bound["id"]}) already. '
             'Register a new repository anyway?', default=False):
         return
-
-    print('Registering a new repository on SourceFish. Press Enter to accept the value in brackets.')
-    print('Git root directory:', repo_root)
 
     origin = get_origin(repo_root)
     origin = without_credentials(origin) if origin else None
@@ -76,7 +82,7 @@ def init(args, cwd):
 
 
 def bind(args, cwd):
-    repo_root = find_repo_root(cwd).resolve()
+    repo_root = find_root(cwd).resolve()
     upload_token = auth(args.upload_token_path)
     repos = list_repos(upload_token)
 
@@ -130,7 +136,7 @@ def guess_lang(repo_root: Path):
     '''The language most of the files in the repository are in.'''
     counts = Counter(
         EXTENSION_LANGS.get(Path(f).suffix.lower())
-        for f in list_repo_files(repo_root).splitlines())
+        for f in list_repo_files(repo_root))
     counts.pop(None, None)
     return counts.most_common(1)[0][0] if counts else 'c'
 
