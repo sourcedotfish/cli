@@ -1,12 +1,19 @@
 '''Registering a repository on SourceFish, or picking one of yours, for a checkout.'''
 from collections import Counter
 from pathlib import Path
+from subprocess import DEVNULL, CalledProcessError, check_output
+from urllib.parse import quote
+import json
 import re
 
-from .api_client import auth, create_repo, list_repos
-from .binding import find_root, read_binding, write_binding
+import requests
+
+from .api_client import api_get, auth, create_repo, list_repos
+from .binding import find_bound_root, find_root, read_binding, write_binding
+from .c import compile_databases
 from .claude_code import without_credentials
-from .git import get_origin, get_toplevel, list_repo_files
+from .git import get_branch, get_origin, get_sha, get_toplevel, list_repo_files
+from .signin import SignInRejected, app_url, signed_in
 
 
 LANGS = ['c', 'go', 'python']
@@ -26,24 +33,41 @@ def init(args, cwd):
     upload_token = auth(args.upload_token_path)
     taken = {r['name']: r['id'] for r in list_repos(upload_token)}
 
-    print('Registering a new repository on SourceFish. Press Enter to accept the value in brackets.')
+    def value(given, question, default, parse):
+        '''The value given on the command line, else the answer, else (with --yes) the default.'''
+        try:
+            if given is not None:
+                return parse(given)
+            if args.yes:
+                return parse(default or '')
+        except ValueError as e:
+            raise SystemExit(f'{question}: {e}')
+        return ask(question, default, parse)
+
+    if not args.yes:
+        print('Registering a new repository on SourceFish. Press Enter to accept the value in brackets.')
 
     def check_root(answer):
         root = (cwd / Path(answer).expanduser()).resolve()
         if not root.is_dir() or get_toplevel(root) is None:
             raise ValueError(f'{root} is not a directory in a git repository.')
         return root
-    repo_root = ask('Repository root directory', str(default_root), check_root)
+    repo_root = value(args.root, 'Repository root directory', str(default_root), check_root)
 
     bound = read_binding(repo_root)
-    if bound and not confirm(
-            f'{repo_root} is bound to {bound.get("name")} ({bound["id"]}) already. '
-            'Register a new repository anyway?', default=False):
-        return
+    if bound:
+        already = f'{repo_root} is bound to {bound.get("name")} ({bound["id"]}) already.'
+        if args.yes:
+            raise SystemExit(
+                f'{already} `territory status` shows it; without --yes you can register '
+                'a new repository anyway.')
+        if not confirm(f'{already} Register a new repository anyway?', default=False):
+            return
 
     origin = get_origin(repo_root)
     origin = without_credentials(origin) if origin else None
-    origin = ask(
+    origin = value(
+        args.origin,
         "Origin ('-' for none)" if origin else 'Origin (Enter for none)',
         origin,
         lambda answer: None if answer in ('', '-') else without_credentials(answer))
@@ -54,9 +78,9 @@ def init(args, cwd):
         if answer in taken:
             raise ValueError(
                 f'You have a repository named {answer} already ({taken[answer]}). Choose '
-                f'another name, or stop and run `territory bind {answer}` to use that one.')
+                f'another name, or run `territory bind {answer}` to use that one.')
         return answer
-    name = ask('Repository name', default_name(repo_root, origin), check_name)
+    name = value(args.name, 'Repository name', default_name(repo_root, origin), check_name)
 
     def check_lang(answer):
         answer = answer.lower()
@@ -65,14 +89,25 @@ def init(args, cwd):
         if answer not in LANGS:
             raise ValueError(f'Choose one of: {", ".join(LANGS)}.')
         return answer
-    lang = ask(f'Language ({", ".join(LANGS)})', guess_lang(repo_root), check_lang)
+    lang = value(args.lang, f'Language ({", ".join(LANGS)})', guess_lang(repo_root), check_lang)
 
-    print()
-    print('Repositories on SourceFish are public: anyone can browse the code you index.')
-    if not confirm(f'Register {name} ({lang}{", " + origin if origin else ""})?', default=True):
-        return
+    def check_visibility(answer):
+        if answer.lower() not in ('public', 'private'):
+            raise ValueError('Choose public or private.')
+        return answer.lower() == 'public'
+    public = value(args.visibility, 'Visibility (public, private)', 'public', check_visibility)
 
-    spec = {'name': name, 'public': True, 'manual': True, 'lang': lang}
+    if not args.yes:
+        print()
+        if public:
+            print('Anyone can browse the code you index into a public repository.')
+        else:
+            print('Only you can see a private repository.')
+        summary = ', '.join([lang, 'public' if public else 'private', *([origin] if origin else [])])
+        if not confirm(f'Register {name} ({summary}) from {repo_root}?', default=True):
+            return
+
+    spec = {'name': name, 'public': public, 'manual': True, 'lang': lang}
     if origin:
         spec['origin'] = origin
     repo_id = create_repo(upload_token, spec)
@@ -132,13 +167,135 @@ def default_name(repo_root: Path, origin: str | None):
     return name or None
 
 
-def guess_lang(repo_root: Path):
-    '''The language most of the files in the repository are in.'''
+def language_counts(repo_root: Path) -> Counter:
+    '''How many files of the repository are in each language the indexer knows.'''
     counts = Counter(
         EXTENSION_LANGS.get(Path(f).suffix.lower())
         for f in list_repo_files(repo_root))
     counts.pop(None, None)
+    return counts
+
+
+def guess_lang(repo_root: Path):
+    '''The language most of the files in the repository are in.'''
+    counts = language_counts(repo_root)
     return counts.most_common(1)[0][0] if counts else 'c'
+
+
+def status(args, cwd):
+    info = checkout_status(cwd)
+    if args.json:
+        print(json.dumps(info, indent=2))
+        return
+
+    repo = info['repository']
+    print('Repository:', f"{repo['name']} ({repo['id']}) [{repo.get('lang') or '?'}]" if repo
+          else 'none: this checkout is not bound to a Territory repository')
+    print('Root directory:', info['root'])
+    changes = info['uncommitted_changes']
+    print('Branch:', f"{info['branch']} at {(info['commit'] or 'no commit')[:12]}"
+          + (f' ({changes} files with uncommitted changes)' if changes else ''))
+    indexed = info['indexed']
+    if repo:
+        if indexed is None:
+            print('Indexed: nothing of this branch')
+        else:
+            behind = indexed.get('commits_behind')
+            where = ('the current commit' if indexed['commit'] == info['commit']
+                     else f'{behind} commits behind' if behind else 'another commit')
+            print(f"Indexed: {indexed['commit'][:12]} \"{indexed['commit_message']}\", {where}")
+    print('Languages:', ', '.join(f'{lang} {n}' for lang, n in info['languages'].items()) or 'none found')
+    if 'compilation_databases' in info:
+        print('Compilation databases:', ', '.join(info['compilation_databases']) or 'none')
+    if info['signed_in_as']:
+        print('Signed in as', info['signed_in_as'])
+    else:
+        print('Not signed in')
+    if info['next_steps']:
+        print('Next:')
+        for step in info['next_steps']:
+            print('  -', step)
+
+
+def checkout_status(cwd) -> dict:
+    root = find_bound_root(cwd) or get_toplevel(cwd)
+    if root is None:
+        raise SystemExit('not a git repository')
+    root = root.resolve()
+    binding = read_binding(root)
+    origin = get_origin(root)
+    try:
+        commit = get_sha(root)
+    except CalledProcessError:
+        commit = None   # no commits yet
+    creds = signed_in(app_url())
+    info = {
+        'root': str(root),
+        'repository': binding,
+        'branch': get_branch(root),
+        'commit': commit,
+        'origin': without_credentials(origin) if origin else None,
+        'uncommitted_changes': len(check_output(
+            ['git', 'status', '--porcelain', '--untracked-files=no'], cwd=root, text=True).splitlines()),
+        'languages': dict(language_counts(root).most_common()),
+        'signed_in_as': creds.user_name if creds else None,
+        'indexed': None,
+    }
+    lang = (binding or {}).get('lang') or guess_lang(root)
+    if lang == 'c':
+        info['compilation_databases'] = [str(db.relative_to(root)) for db in compile_databases(root)]
+
+    steps = []
+    if binding is None:
+        steps.append(
+            'Register this repository with `territory init` (it asks for the root directory, '
+            'name, language and visibility; with --yes and --name, --lang, --public or '
+            '--private it asks nothing), or bind it to one you have: `territory bind NAME`.')
+    else:
+        try:
+            id_token = creds.token() if creds else None
+        except (SignInRejected, requests.RequestException):
+            id_token = None
+        builds = api_get(
+            f"/repos/{quote(binding['id'], safe='')}/branches/{quote(info['branch'], safe='')}/builds",
+            id_token)
+        if builds is None and api_get(f"/repos/{quote(binding['id'], safe='')}", id_token) is None:
+            info['repository_missing'] = True
+            steps.append(
+                f"The bound repository {binding['id']} is gone, or not visible to you: bind "
+                'another with `territory bind`, or register one with `territory init`.')
+        elif builds:
+            latest = builds[0]
+            info['indexed'] = indexed = {
+                'build': latest['id'],
+                'commit': latest.get('commit') or '',
+                'commit_message': (latest.get('commit_message') or '').strip().split('\n')[0],
+                'commits_behind': commits_behind(root, latest.get('commit')),
+            }
+            if indexed['commit'] != commit:
+                steps.append('The current commit is not indexed: `territory index` sends it.')
+        else:
+            steps.append(
+                f"Nothing of branch {info['branch']} is indexed: `territory index` sends it. "
+                'If you have just done that, indexing takes a few minutes.')
+    if info.get('compilation_databases') == []:
+        steps.append(
+            'C and C++ need a compile_commands.json somewhere in the repository: generate one, '
+            'e.g. with CMake (-DCMAKE_EXPORT_COMPILE_COMMANDS=ON) or `bear -- make`.')
+    if creds is None:
+        steps.append('Sign in for your private repositories and maps: `territory login`.')
+    info['next_steps'] = steps
+    return info
+
+
+def commits_behind(root: Path, commit: str | None) -> int | None:
+    if not commit:
+        return None
+    try:
+        return int(check_output(
+            ['git', 'rev-list', '--count', f'{commit}..HEAD'], cwd=root, text=True, stderr=DEVNULL))
+    except (CalledProcessError, ValueError):
+        return None    # not in this checkout
 
 
 def ask(question, default, parse):

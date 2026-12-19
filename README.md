@@ -19,16 +19,21 @@ go mod download
 ```
 
 ### For Python Projects
-If you created a virtualenv for your project, we recommend you install and run `territory` with
-it activated.
+If your project has a virtualenv, activate it when you run `territory index`, or
+keep it in `.venv` in the repository's root: the imports are looked up in it.
 
-## 2. Install the client
+## 2. Get the client
 
-Install with pip within a Python virtualenv:
+Install [uv](https://docs.astral.sh/uv/) and run the client with `uvx`, which
+fetches it and keeps it apart from your project's packages:
 
+```bash
+uvx territory --help
 ```
-pip install territory
-```
+
+The commands below are written as `territory …`: run them as
+`uvx territory …`.  You can also install the client with pip, in a virtualenv:
+`pip install territory`.
 
 ## 3. Register the repository
 
@@ -39,12 +44,17 @@ territory init
 ```
 
 It asks you to confirm the repository's root directory (by default the root of
-the git checkout you are in), its `origin` remote, a name and the language
-(C/C++, Go or Python), suggesting each, before it registers the repository.  Repositories are public: anyone can browse the code
-you index.
+the git checkout you are in), its `origin` remote, a name, the language (C/C++,
+Go or Python) and whether the repository is public, which means anyone can
+browse the code you index, or private.  It suggests each.  To give them all at
+once and be asked nothing:
 
-The first time you use the client, it opens the web browser, where you are
-asked to authorize the client.
+```bash
+territory init --yes --name my-repo --lang c --public
+```
+
+The first time you use the client, it opens the web browser, where you sign in
+and authorize it.  `territory login` does that on its own.
 
 If the repository is registered already, because you added it in the web app
 or ran `territory init` in another checkout, bind this checkout to it instead:
@@ -80,6 +90,9 @@ Once the upload finishes, indexing will start.
 into another of your repositories than the bound one.  `territory upload`, the
 command's previous name, still works.
 
+`territory status` shows which repository the checkout is bound to, whether
+its current commit is indexed, and what to do next (`--json` for scripts).
+
 
 Non-interactive authentication
 ==============================
@@ -114,32 +127,39 @@ Territory's MCP service.  Once it is connected, Claude can:
 *   explain something by drawing it: it puts code nodes, arrows and notes on a
     map you have open in the browser, and the map updates as Claude writes.
 
-## 1. Index the repository
-
-Index the repository as described above.  Claude sees the code as of the
-commit you indexed, so run `territory index` again after larger changes.  It is told which
-commit that is, so it can compare it with your checkout.
-
-## 2. Connect Claude Code
+## 1. Connect Claude Code
 
 In the checkout of the repository, run:
 
 ```bash
-territory setup-claude
+uvx territory setup-claude
 ```
 
-This checks that the service answers and registers it with Claude Code under
-the name `territory` (it runs `claude mcp add` for you and prints the
-command).  The registration carries the repository the checkout is bound to,
-or in a checkout that is not bound, the URL of its `origin` remote without any
-user name or password in it, which is how the service knows which indexed
-repository you mean.
+This signs you in, if you are not signed in yet, checks that the service
+answers and registers it with Claude Code under the name `territory` (it runs
+`claude mcp add-json` for you and prints the command).  Whenever Claude Code
+connects, it runs `uvx territory mcp-headers`, which sends the service your
+sign-in and the repository the checkout is bound to, or in a checkout that is
+not bound, the URL of its `origin` remote without any user name or password in
+it.  That is how the service knows who you are and which repository you mean.
+
+## 2. Index the repository
+
+Index the repository as described above, or ask Claude to: the service tells it
+how to use the `territory` command, so it can register the repository, bind it,
+index it and check on it with `territory status`.  For C and C++ it can also
+make the `compile_commands.json`.  It asks you before it registers a
+repository.
+
+Claude sees the code as of the commit you indexed, so index it again after
+larger changes.  It is told which commit that is, so it can compare it with
+your checkout.
 
 | Option            | Meaning                                                              |
 | ----------------- | -------------------------------------------------------------------- |
 | `--repo-id ID`    | Work on this Territory repository, instead of the bound one or the one found by the checkout's `origin`. |
 | `--scope local`   | Default: connect in this directory only, private to you.             |
-| `--scope user`    | Connect in all your projects.  No repository is registered then (unless you give `--repo-id`): Claude selects it by the checkout it runs in. |
+| `--scope user`    | Connect in all your projects.  No repository is sent then (unless you give `--repo-id`): Claude selects it by the checkout it works in. |
 | `--scope project` | Write the connection to `.mcp.json` in this directory, to commit and share.  Claude Code asks each person to approve it. |
 | `--replace`       | Overwrite an existing connection in the same scope.                  |
 
@@ -153,8 +173,8 @@ Then ask about the code, for example:
     the indexer."
 *   "Look at my map 'auth flow' and explain the function I have selected."
 
-Public repositories and public maps work without signing in.  For anything
-else Claude asks you to sign in: the web app's authorization page opens in
-your browser and you confirm there, as for the VS Code extension.
+Your sign-in is kept by the `territory` command, which renews it while you
+work.  To sign in again, run `territory login`, then reconnect the server with
+`/mcp` in Claude Code.
 
 To disconnect, run `claude mcp remove territory`.
