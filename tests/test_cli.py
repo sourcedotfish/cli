@@ -1,6 +1,6 @@
 from io import BytesIO
 from pathlib import Path
-from subprocess import check_call
+from subprocess import check_call, check_output
 from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import ANY
@@ -13,6 +13,8 @@ import pytest
 
 from territory.cli import main
 from territory_testlib import init_repo
+from test_claude_code import TOKEN
+from test_signin import authorize_in_thread
 
 
 AUTHORIZER_DIR = Path(__file__).parent / 'authorizer'
@@ -87,9 +89,10 @@ BUILD_REQUESTS = {
 
 @pytest.mark.parametrize('lang', ['c', 'go', 'python'])
 def test_upload(mock_authserver, monkeypatch, tmp_path, lang):
-    monkeypatch.setenv(
-        'TERRITORY_AUTHORIZER',
-        f'{mock_authserver.location}/static/authorize.html')
+    # the first upload signs in and makes an upload token
+    monkeypatch.setenv('TERRITORY_APP_URL', mock_authserver.location)
+    monkeypatch.setenv('TERRITORY_CLI_CREDENTIALS', str(tmp_path / 'credentials.json'))
+    monkeypatch.setattr('webbrowser.open', authorize_in_thread())
     monkeypatch.setenv('TERRITORY_UPLOAD_API', mock_authserver.location)
     repo_path = tmp_path / 'repo'
     init_repo(repo_path, lang=lang)
@@ -105,6 +108,7 @@ def test_upload(mock_authserver, monkeypatch, tmp_path, lang):
     ])
 
     assert mock_authserver.upload_intent_created is True
+    assert (tmp_path / 'upload_token').read_text() == 'testtoken'
 
     upload, = mock_authserver.uploaded
     assert len(upload) > 0
@@ -264,6 +268,8 @@ def answers(monkeypatch):
 def api(mock_authserver, monkeypatch, tmp_path):
     '''The mock API, and a token for it in tmp_path/upload_token.'''
     monkeypatch.setenv('TERRITORY_UPLOAD_API', mock_authserver.location)
+    monkeypatch.setenv('TERRITORY_APP_URL', mock_authserver.location)
+    monkeypatch.setenv('TERRITORY_CLI_CREDENTIALS', str(tmp_path / 'credentials.json'))
     (tmp_path / 'upload_token').write_text('testtoken')
 
     def no_browser(*args, **kwargs):
@@ -295,7 +301,7 @@ def test_init_then_index(api, tmp_path, answers, capsys):
     check_call(['git', '-C', repo_path, 'remote', 'add', 'origin',
                 'https://me:secret@example.com/team/My.Project.git'])
     api.repos = [{'id': 'r1', 'name': 'taken', 'lang': 'c'}]
-    answers.given = ['', '', 'taken', 'my_project', '', 'y']
+    answers.given = ['', '', 'taken', 'my_project', '', '', 'y']
 
     run(repo_path, 'init')
 
@@ -305,7 +311,8 @@ def test_init_then_index(api, tmp_path, answers, capsys):
         'Repository name [My-Project]: ',
         'Repository name [My-Project]: ',
         'Language (c, go, python) [python]: ',
-        'Register my_project (python, https://example.com/team/My.Project.git)? [Y/n] ',
+        'Visibility (public, private) [public]: ',
+        f'Register my_project (python, public, https://example.com/team/My.Project.git) from {repo_path.resolve()}? [Y/n] ',
     ]
     assert 'territory bind taken' in capsys.readouterr().out
     assert api.created == [{
@@ -326,7 +333,7 @@ def test_init_then_index(api, tmp_path, answers, capsys):
 def test_init_declined(api, tmp_path, answers):
     repo_path = tmp_path / 'repo'
     init_repo(repo_path, lang='python')     # no origin
-    answers.given = ['', '', '', 'go', 'n']
+    answers.given = ['', '', '', 'go', 'private', 'n']
 
     run(repo_path, 'init')
 
@@ -335,7 +342,8 @@ def test_init_declined(api, tmp_path, answers):
         'Origin (Enter for none): ',
         'Repository name [repo]: ',
         'Language (c, go, python) [python]: ',
-        'Register repo (go)? [Y/n] ',
+        'Visibility (public, private) [public]: ',
+        f'Register repo (go, private) from {repo_path.resolve()}? [Y/n] ',
     ]
     assert api.created == []
     assert not (repo_path / '.territory').exists()
@@ -369,7 +377,7 @@ def nested_checkouts(tmp_path):
 
 def test_init_with_another_root(api, tmp_path, answers, capsys):
     outer, inner = nested_checkouts(tmp_path)
-    answers.given = ['nope', '..', '', '', '', 'y']
+    answers.given = ['nope', '..', '', '', '', '', 'y']
 
     run(inner, 'init')
 
@@ -457,12 +465,127 @@ def test_index_needs_a_bound_repository(api, tmp_path):
     assert api.upload_intent_created is False
 
 
+def test_init_asks_nothing_with_yes(api, tmp_path, answers):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+
+    run(repo_path, 'init', '--yes', '--name', 'quiet', '--private')
+
+    assert answers.asked == []
+    assert api.created == [{'name': 'quiet', 'public': False, 'manual': True, 'lang': 'python'}]
+    assert binding(repo_path) == {'id': 'new_repo_id', 'name': 'quiet', 'lang': 'python'}
+
+    # bound now: --yes does not make another one
+    with pytest.raises(SystemExit, match='bound to quiet'):
+        run(repo_path, 'init', '--yes', '--name', 'other')
+    assert len(api.created) == 1
+
+
+def test_init_with_yes_refuses_what_it_would_ask_again(api, tmp_path, answers):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    api.repos = [{'id': 'r1', 'name': 'taken', 'lang': 'c'}]
+
+    with pytest.raises(SystemExit, match='territory bind taken'):
+        run(repo_path, 'init', '--yes', '--name', 'taken')
+    with pytest.raises(SystemExit, match='Use up to 30 letters'):
+        run(repo_path, 'init', '--yes', '--name', 'not a name')
+    with pytest.raises(SystemExit, match='nowhere is not a directory in a git repository'):
+        run(repo_path, 'init', '--yes', '--name', 'ok', '--root', 'nowhere')
+    assert api.created == []
+
+
+def status_json(repo_path, capsys):
+    capsys.readouterr()
+    main(['-C', str(repo_path), 'status', '--json'])
+    return json.loads(capsys.readouterr().out)
+
+
+def head(repo_path):
+    return check_output(['git', '-C', repo_path, 'rev-parse', 'HEAD'], text=True).strip()
+
+
+def test_status_of_a_checkout_not_in_territory(api, tmp_path, capsys):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+
+    info = status_json(repo_path, capsys)
+
+    assert info['repository'] is None
+    assert info['root'] == str(repo_path.resolve())
+    assert info['branch'] == 'main'
+    assert info['commit'] == head(repo_path)
+    assert info['languages'] == {'python': 1}
+    assert 'compilation_databases' not in info
+    assert info['signed_in_as'] is None
+    assert 'territory init' in info['next_steps'][0]
+    assert 'territory login' in info['next_steps'][-1]
+
+
+def bound(repo_path, repo_id='r1'):
+    (repo_path / '.territory').mkdir()
+    (repo_path / '.territory/repo.json').write_text(json.dumps({'id': repo_id, 'name': 'one', 'lang': 'python'}))
+
+
+def test_status_of_a_bound_checkout(api, tmp_path, capsys):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    bound(repo_path)
+    api.builds = {'r1': {}}
+
+    info = status_json(repo_path, capsys)
+    assert info['indexed'] is None
+    assert info['next_steps'][0].startswith('Nothing of branch main is indexed: `territory index`')
+
+    old = head(repo_path)
+    api.builds['r1']['main'] = [{'id': 'b1', 'commit': old, 'commit_message': 'initial commit\n\n'}]
+    info = status_json(repo_path, capsys)
+    assert info['indexed'] == {'build': 'b1', 'commit': old, 'commit_message': 'initial commit',
+                               'commits_behind': 0}
+    assert not any('territory index' in step for step in info['next_steps'])
+
+    (repo_path / 'example.py').write_text('x = 2\n')
+    check_call(['git', '-C', repo_path, 'commit', '-qam', 'change'])
+    info = status_json(repo_path, capsys)
+    assert info['indexed']['commits_behind'] == 1
+    assert info['next_steps'][0] == 'The current commit is not indexed: `territory index` sends it.'
+
+    capsys.readouterr()
+    main(['-C', str(repo_path), 'status'])
+    out = capsys.readouterr().out
+    assert 'Repository: one (r1) [python]' in out
+    assert 'Indexed: ' + old[:12] + ' "initial commit", 1 commits behind' in out
+
+
+def test_status_of_a_checkout_bound_to_a_lost_repository(api, tmp_path, capsys):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    bound(repo_path, 'gone')
+
+    info = status_json(repo_path, capsys)
+
+    assert info['repository_missing'] is True
+    assert 'is gone, or not visible to you' in info['next_steps'][0]
+
+
+def test_status_of_c_without_a_database(api, tmp_path, capsys):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='c')
+    assert status_json(repo_path, capsys)['compilation_databases'] == ['compile_commands.json']
+
+    (repo_path / 'compile_commands.json').unlink()
+    info = status_json(repo_path, capsys)
+    assert info['compilation_databases'] == []
+    assert any('compile_commands.json' in step for step in info['next_steps'])
+
+
 class ApiMock:
     def __init__(self):
         self.upload_intent_created = False
         self.uploaded = []
         self.len = None
         self.repos = []     # the user's repositories
+        self.builds = {}    # repository id: {branch: [finished builds, latest first]}
         self.created = []   # bodies of the requests to create one
         self.expected_build_request = {
             'repo_id': 'test_repo_id',
@@ -509,6 +632,23 @@ def mock_authserver():
         assert len(request.data) == api.len
         assert request.headers['x-some-header'] == 'foo'
         return 'OK', 201
+
+    @app.route('/upload-tokens', methods=['POST'])
+    def create_upload_token():
+        assert request.authorization.token == TOKEN
+        return {'upload_token': 'testtoken', 'display_name': request.json['display_name']}
+
+    @app.route('/repos/<repo_id>', methods=['GET'])
+    def get_repo(repo_id):
+        if repo_id not in api.builds:
+            return 'Repo does not exist', 404
+        return {'id': repo_id}
+
+    @app.route('/repos/<repo_id>/branches/<branch>/builds', methods=['GET'])
+    def list_builds(repo_id, branch):
+        if repo_id not in api.builds:
+            return 'Repo not found', 404
+        return api.builds[repo_id].get(branch, [])
 
     @app.route('/repos', methods=['GET'])
     def list_repos():

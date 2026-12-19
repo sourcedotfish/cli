@@ -37,14 +37,20 @@ class Lang:
         meta['lang'] = 'c'
 
 
-def find_compile_commands(repo_root: Path, work_dir: Path) -> list[Path]:
-    '''Every compile_commands.json in the repository: first those in `work_dir`
-    and above it, the nearest first, then the others, the shallowest first.'''
+def compile_databases(repo_root: Path) -> list[Path]:
+    '''Every compile_commands.json in the repository.'''
     found = []
     for dir, subdirs, files in walk(repo_root):
         subdirs[:] = sorted(d for d in subdirs if d != '.git')
         if 'compile_commands.json' in files:
             found.append(Path(dir, 'compile_commands.json'))
+    return found
+
+
+def find_compile_commands(repo_root: Path, work_dir: Path) -> list[Path]:
+    '''Every compile_commands.json in the repository: first those in `work_dir`
+    and above it, the nearest first, then the others, the shallowest first.'''
+    found = compile_databases(repo_root)
     if not found:
         raise SystemExit(f'no compile_commands.json in {repo_root}')
 

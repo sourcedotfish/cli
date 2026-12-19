@@ -1,21 +1,25 @@
 '''Connecting Claude Code to Territory.
 
 Claude Code reaches Territory through an MCP service. `territory setup-claude`
-checks that the service answers, and registers its URL with `claude mcp add`
-together with the repository the registration is for.
+signs the user in, checks that the service answers, and registers its URL with
+`claude mcp add-json` together with a command Claude Code runs whenever it
+connects: `territory mcp-headers`, which prints the user's current ID token and
+the repository of the checkout Claude Code runs in.
 '''
 from shutil import which
-from subprocess import DEVNULL, PIPE, STDOUT, run
+from subprocess import DEVNULL, PIPE, STDOUT, SubprocessError, run
 from urllib.parse import urljoin
 import json
 import os
 import shlex
+import sys
 
 import requests
 
 from . import __version__
 from .binding import find_binding
 from .git import get_origin
+from .signin import DEFAULT_APP_URL, SignInRejected, app_url, login, signed_in
 
 
 SERVER_NAME = 'territory'
@@ -28,6 +32,8 @@ DEFAULT_URL = 'https://mcp.source.fish/mcp'
 # Tells the service which repository a request is about: an id, or the URL of
 # the git remote it was indexed from.
 REPO_HEADER = 'X-Territory-Repo'
+# How to run this CLI, for the service to tell the agent.
+CLI_HEADER = 'X-Territory-CLI'
 
 WHERE = {
     'local': 'in this directory',
@@ -41,8 +47,26 @@ def setup_claude(args, cwd):
     about = check_service(url)
     print(f'MCP service: {url} ({about["name"]} {about.get("version", "")})')
 
-    repo = repository(args, cwd)
-    headers = {REPO_HEADER: repo} if repo else {}
+    app = app_url()
+    creds = signed_in(app)
+    if creds is not None:
+        try:
+            creds.token()
+            print('Signed in as', creds.user_name)
+        except (SignInRejected, requests.RequestException):
+            creds = None
+    if creds is None:
+        login(app)
+
+    # TERRITORY_CLI: how to run the CLI instead, such as a development checkout's
+    cli = os.environ.get('TERRITORY_CLI') or default_cli()
+    helper = f'{cli} mcp-headers'
+    if app != DEFAULT_APP_URL:
+        helper += f' --app {shlex.quote(app)}'
+    if args.repo_id:
+        helper += f' --repo {shlex.quote(args.repo_id)}'
+    config = {'type': 'http', 'url': url, 'headers': {CLI_HEADER: cli}, 'headersHelper': helper}
+    headers = try_helper(helper, cwd)
 
     claude = which('claude')
     if claude is None:
@@ -50,15 +74,13 @@ def setup_claude(args, cwd):
             'The `claude` command was not found. Install Claude Code '
             '(https://claude.com/claude-code) and run this again, or add the '
             'service to the .mcp.json of your project yourself:\n\n'
-            + mcp_json(url, headers))
+            + mcp_json(config))
 
     if args.replace:
         run([claude, 'mcp', 'remove', '--scope', args.scope, SERVER_NAME],
             cwd=cwd, stdout=DEVNULL, stderr=DEVNULL)
 
-    add = ['mcp', 'add', '--transport', 'http', '--scope', args.scope, SERVER_NAME, url]
-    for name, value in headers.items():
-        add += ['--header', f'{name}: {value}']
+    add = ['mcp', 'add-json', '--scope', args.scope, SERVER_NAME, json.dumps(config)]
     print('>', shlex.join(['claude', *add]))
     result = run([claude, *add], cwd=cwd, stdout=PIPE, stderr=STDOUT, text=True)
     print(result.stdout.strip())
@@ -72,18 +94,50 @@ def setup_claude(args, cwd):
 
     print()
     print(f'Claude Code can now use Territory {WHERE[args.scope]}.')
-    if repo:
-        print(f'It will work on the indexed repository that matches {repo}.')
+    repo = headers.get(REPO_HEADER)
+    if args.scope == 'user' and not args.repo_id:
+        print('No repository is set for it: Claude finds the one of the checkout it works in.')
+    elif repo:
+        print(f'It works on the indexed repository that matches {repo}.')
     else:
-        print('No repository is set for it: Claude picks one by the checkout it runs in.')
+        print('This checkout is not in Territory yet: Claude can register and index it with')
+        print(f'`{cli}`, or run `{cli} init` yourself.')
     print('Start `claude` and ask about the code; `/mcp` shows the connection.')
-    if about.get('sign_in') == 'local':
-        print('The first time it needs your maps or a private repository, it asks')
-        print('you to sign in through the browser.')
-    else:
-        print('Note: this service expects every request to carry your Territory ID')
-        print('token, which setup-claude does not arrange yet. Until it does, Claude')
-        print('can read public repositories and maps only.')
+
+
+def default_cli() -> str:
+    '''How Claude Code is to run this CLI: through uvx, which fetches it, or as installed here.'''
+    if which('uvx'):
+        return 'uvx territory'
+    return shlex.join([sys.executable, '-m', 'territory'])
+
+
+def try_helper(helper: str, cwd) -> dict:
+    '''Run the header command as Claude Code will, which allows it 10 seconds.'''
+    try:
+        result = run(helper, shell=True, cwd=cwd, stdout=PIPE, stderr=PIPE, text=True, timeout=10)
+        headers = json.loads(result.stdout)
+        if result.returncode != 0 or not isinstance(headers, dict):
+            raise ValueError(result.stderr.strip() or result.stdout.strip())
+    except (OSError, SubprocessError, ValueError) as e:
+        raise SystemExit(
+            f'Claude Code is to run `{helper}` when it connects, and it does not work here: {e}')
+    return headers
+
+
+def mcp_headers(args, cwd):
+    '''What Claude Code sends to the service, printed as JSON. It must not ask anything.'''
+    headers = {}
+    creds = signed_in(args.app or app_url())
+    if creds is not None:
+        try:
+            headers['Authorization'] = f'Bearer {creds.token()}'
+        except (SignInRejected, requests.RequestException) as e:
+            print(f'not signed in: {e!r}', file=sys.stderr)
+    repo = args.repo or checkout_repository(cwd)
+    if repo:
+        headers[REPO_HEADER] = repo
+    print(json.dumps(headers))
 
 
 def check_service(url):
@@ -112,13 +166,8 @@ def check_service(url):
     return about
 
 
-def repository(args, cwd):
-    '''What to tell the service about which repository this registration is for.'''
-    if args.repo_id:
-        return args.repo_id
-    if args.scope == 'user':
-        # One registration for every project: no single repository fits.
-        return None
+def checkout_repository(cwd):
+    '''What to tell the service about which repository `cwd` is a checkout of.'''
     binding = find_binding(cwd)
     if binding:
         return binding['id']
@@ -145,8 +194,5 @@ def without_credentials(remote):
     return f'{scheme}://{authority.rpartition("@")[2]}{slash}{path}'
 
 
-def mcp_json(url, headers):
-    server = {'type': 'http', 'url': url}
-    if headers:
-        server['headers'] = headers
-    return json.dumps({'mcpServers': {SERVER_NAME: server}}, indent=2)
+def mcp_json(config):
+    return json.dumps({'mcpServers': {SERVER_NAME: config}}, indent=2)

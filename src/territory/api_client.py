@@ -1,21 +1,12 @@
 from pathlib import Path
-from shutil import copyfileobj
 from socket import gethostname
 from sys import exit
-from urllib.parse import urlencode, urlparse
-import http.server
-import json
 import os
-import threading
-import webbrowser
 
 import requests
-from platformdirs import user_config_path
 
 from . import __version__
-
-
-DEFAULT_UPLOAD_TOKEN_PATH = user_config_path('Territory') / 'upload_token'
+from .signin import SignInRejected, app_url, config_file, login, signed_in, write_private
 
 
 def create_build_request(upload_token, repo_id, branch, meta, blob_size, base_branch=None):
@@ -40,12 +31,12 @@ def create_repo(upload_token, spec):
     return _request('POST', '/repos', upload_token, json=spec)['id']
 
 
-def _request(method, path, upload_token, **kwargs):
+def _request(method, path, token, **kwargs):
     response = requests.request(
         method,
         _uploader_api_url() + path,
         headers={
-            'Authorization': f'Bearer {upload_token}',
+            'Authorization': f'Bearer {token}',
             'User-Agent': f'territory/{__version__}',
         },
         **kwargs)
@@ -54,6 +45,8 @@ def _request(method, path, upload_token, **kwargs):
         message = _error_message(response)
         if 'upload token' in message:
             message += '\nRun `territory authenticate` to get a new one.'
+        elif 'display name' in message:
+            message += f' in the web app ({app_url()}), then run this again.'
         exit(message)
     return response.json()
 
@@ -88,84 +81,45 @@ def _uploader_api_url():
         'https://maps.source.fish')
 
 
-def _authorizer_url():
-    return os.environ.get(
-        'TERRITORY_AUTHORIZER',
-        'https://app.source.fish/upload-tokens/authorize-local')
+def default_upload_token_path() -> Path:
+    return config_file('upload_token', app_url())
 
 
-def _authorizer_origin():
-    url = _authorizer_url()
-    scheme, netloc, *_ = urlparse(url)
-    origin = f'{scheme}://{netloc}'
-    return origin
+def create_upload_token(id_token: str) -> str:
+    '''A new upload token of the signed-in user, named after this machine.'''
+    return _request('POST', '/upload-tokens', id_token, json={'display_name': gethostname()})['upload_token']
 
 
-def open_authorizer(params):
-    authorizer_url = _authorizer_url()
-    url = authorizer_url + '?' + urlencode(params)
-    webbrowser.open(url)
+def api_get(path: str, id_token: str | None = None):
+    '''GET from the maps API, signed in or not; None where there is nothing to see.'''
+    headers = {'User-Agent': f'territory/{__version__}'}
+    if id_token:
+        headers['Authorization'] = f'Bearer {id_token}'
+    response = requests.get(_uploader_api_url() + path, headers=headers, timeout=15)
+    if response.status_code in (403, 404):
+        return None
+    response.raise_for_status()
+    return response.json()
 
 
-def auth(token_path: Path, force_acquire=False):
+def auth(token_path: Path | None, force_acquire=False) -> str:
+    '''The upload token; one is made with the user's sign-in where there is none.'''
+    token_path = token_path or default_upload_token_path()
     if not force_acquire and token_path.is_file():
         print(f'reading token from {token_path}')
         return token_path.read_text().strip()
-    else:
-        token = _acquire_token()
-        print(f'storing token in {token_path}')
-        token_path.parent.mkdir(parents=True, exist_ok=True)
-        token_path.touch(mode=0o600)
-        token_path.write_text(token)
-        return token
 
-
-def _acquire_token():
-    upload_token = None
-    upload_token_received = threading.Event()
-
-    class Handler(http.server.SimpleHTTPRequestHandler):
-        def do_OPTIONS(self):
-            self.send_response(200)
-            self.send_header('Content-type', 'text/html')
-            self.send_header('Access-Control-Allow-Origin', _authorizer_origin())
-            self.end_headers()
-
-        def do_POST(self):
-            nonlocal upload_token, upload_token_received
-
-            content_length = int(self.headers.get('Content-Length'), 10)
-            body = self.rfile.read(content_length)
-
-            try:
-                upload_token = json.loads(body)['upload_token']
-            except Exception:
-                self.send_response(400)
-                self.wfile.write(b"bad body")
-                return
-
-            self.send_response(200)
-            self.send_header('Content-type', 'text/html')
-            self.send_header('Access-Control-Allow-Origin', _authorizer_origin())
-            self.end_headers()
-            self.wfile.write(b"OK")
-            upload_token_received.set()
-
-
-    print('We will start a local HTTP server and open the web browser now.')
-    print('If a web browser is not available, create an upload token manually and')
-    print(f'store it in {DEFAULT_UPLOAD_TOKEN_PATH}');
-    s = http.server.HTTPServer(('localhost', 0), Handler)
-    print('serving on', s.server_port)
-    open_authorizer({
-        'callback': f'http://localhost:{s.server_port}',
-        'display_name': gethostname(),
-    })
-
-    thread = threading.Thread(target=s.serve_forever)
-    thread.start()
-
-    upload_token_received.wait()
-
-    s.shutdown()
-    return upload_token
+    app = app_url()
+    id_token = None
+    creds = None if force_acquire else signed_in(app)
+    if creds is not None:
+        try:
+            id_token = creds.token()
+        except SignInRejected:
+            pass
+    if id_token is None:
+        id_token = login(app).token()
+    token = create_upload_token(id_token)
+    print(f'storing token in {token_path}')
+    write_private(token_path, token)
+    return token

@@ -3,22 +3,25 @@ VERSION_STRING = f'territory CLI {__version__}'
 
 
 from argparse import ArgumentParser
+import argparse
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import logging
+import sys
 import tarfile
 
 import requests
 import tqdm
 
-from .api_client import DEFAULT_UPLOAD_TOKEN_PATH, auth, create_build_request
+from .api_client import auth, create_build_request
 from .binding import find_root, read_binding
-from .claude_code import DEFAULT_URL, setup_claude
+from .claude_code import DEFAULT_URL, mcp_headers, setup_claude
 from .git import list_repo_files, get_sha, get_commit_message, get_branch
 from . import c, go, python
 from .files import add_path_to_archive
-from .repos import bind, init
+from .repos import bind, init, status
+from .signin import SignInRejected, app_url, login, signed_in
 
 
 def main(argv=None):
@@ -30,7 +33,7 @@ def main(argv=None):
         requests_log.setLevel(logging.DEBUG)
         requests_log.propagate = True
 
-    print(VERSION_STRING)
+    print(VERSION_STRING, file=sys.stderr)
     cwd = (args.C or Path.cwd()).resolve()
     args.func(args, cwd)
 
@@ -153,9 +156,28 @@ def index(args, cwd):
         print(f'Indexing will begin shortly. You can track build status at <{jobs_page_url}>.')
 
 
+def sign_in(args, cwd):
+    '''Sign in unless signed in already, and make an upload token if there is none.'''
+    app = app_url()
+    creds = signed_in(app)
+    if creds is not None:
+        try:
+            creds.token()
+            print('Signed in as', creds.user_name)
+        except SignInRejected:
+            creds = None
+    if creds is None:
+        login(app)
+    auth(args.upload_token_path)
+
+
 def authenticate(args, cwd):
     auth(args.upload_token_path, force_acquire=True)
 
+
+UPLOAD_TOKEN_HELP = (
+    'file with the upload token to use (default: one made with your sign-in, '
+    'kept with your configuration)')
 
 parser = ArgumentParser()
 parser.add_argument('-C', type=Path, help='execute in a directory', metavar='PARSEDIR')
@@ -175,7 +197,21 @@ sp.set_defaults(func=init)
 sp.add_argument(
     '--upload-token-path',
     type=Path,
-    default=DEFAULT_UPLOAD_TOKEN_PATH)
+    help=UPLOAD_TOKEN_HELP)
+sp.add_argument('--root', help='root directory of the repository (default: the git checkout\'s)')
+sp.add_argument('--origin', help='where the code comes from ("" for nowhere; default: the origin remote)')
+sp.add_argument('--name', help='name of the repository')
+sp.add_argument('-l', '--lang', choices=['c', 'c++', 'go', 'python'], help='language to parse')
+visibility = sp.add_mutually_exclusive_group()
+visibility.add_argument(
+    '--public', dest='visibility', action='store_const', const='public',
+    help='anyone can browse the code you index')
+visibility.add_argument(
+    '--private', dest='visibility', action='store_const', const='private',
+    help='only you can')
+sp.add_argument(
+    '-y', '--yes', action='store_true',
+    help='ask nothing: take the default for whatever is not given, and register')
 
 sp = subparsers.add_parser(
     'bind',
@@ -192,7 +228,7 @@ sp.add_argument(
 sp.add_argument(
     '--upload-token-path',
     type=Path,
-    default=DEFAULT_UPLOAD_TOKEN_PATH)
+    help=UPLOAD_TOKEN_HELP)
 
 sp = index_parser = subparsers.add_parser(
     'index',
@@ -210,7 +246,7 @@ sp.add_argument(
 sp.add_argument(
     '--upload-token-path',
     type=Path,
-    default=DEFAULT_UPLOAD_TOKEN_PATH)
+    help=UPLOAD_TOKEN_HELP)
 sp.add_argument(
     '--system',
     action='store_true',
@@ -234,12 +270,47 @@ sp.add_argument(
     help='the branch the pull request is to be merged into: the build '
          'starts from the latest build of that branch and is compared with it')
 
-sp = subparsers.add_parser('authenticate')
+sp = subparsers.add_parser(
+    'status',
+    help='what Territory has of this checkout, and what to do next',
+    description=
+        'Show the repository this checkout is bound to, whether its current '
+        'commit is indexed, what the checkout holds to index, and the next '
+        'step.')
+sp.set_defaults(func=status)
+sp.add_argument('--json', action='store_true', help='print it as JSON')
+
+sp = subparsers.add_parser(
+    'login',
+    help='sign in to Territory',
+    description=
+        'Sign in through the web app in your browser. The sign-in is kept, '
+        'and an upload token is made with it.')
+sp.set_defaults(func=sign_in)
+sp.add_argument(
+    '--upload-token-path',
+    type=Path,
+    help=UPLOAD_TOKEN_HELP)
+
+sp = subparsers.add_parser(
+    'authenticate',
+    help='sign in again and make a new upload token')
 sp.set_defaults(func=authenticate)
 sp.add_argument(
     '--upload-token-path',
     type=Path,
-    default=DEFAULT_UPLOAD_TOKEN_PATH)
+    help=UPLOAD_TOKEN_HELP)
+
+sp = subparsers.add_parser(
+    'mcp-headers',
+    help='headers for the Territory MCP service (Claude Code runs this)',
+    description=
+        'Print, as JSON, the HTTP headers Claude Code sends to the Territory '
+        'MCP service: your sign-in, and the repository of the checkout it '
+        'runs in. setup-claude registers this command.')
+sp.set_defaults(func=mcp_headers)
+sp.add_argument('--repo', help='the repository to name instead of the checkout\'s')
+sp.add_argument('--app', help=argparse.SUPPRESS)
 
 sp = subparsers.add_parser(
     'setup-claude',
