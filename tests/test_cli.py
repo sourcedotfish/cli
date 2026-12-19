@@ -608,6 +608,20 @@ def test_login_force_signs_in_again_and_replaces_the_token(api, tmp_path, monkey
     assert (tmp_path / 'upload_token').read_text() == 'testtoken'
 
 
+def test_logout_removes_the_sign_in_and_token(api, tmp_path, capsys):
+    sign_in_as_ada(tmp_path)
+    token_path = tmp_path / 'upload_token'
+
+    main(['logout', '--upload-token-path', str(token_path)])
+
+    assert 'Signed out ada@example.com' in capsys.readouterr().out
+    assert not (tmp_path / 'credentials.json').exists()
+    assert not token_path.exists()
+
+    main(['logout', '--upload-token-path', str(token_path)])
+    assert 'Not signed in' in capsys.readouterr().out
+
+
 class ApiMock:
     def __init__(self):
         self.upload_intent_created = False
