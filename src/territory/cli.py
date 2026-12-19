@@ -158,6 +158,9 @@ def index(args, cwd):
 
 def sign_in(args, cwd):
     '''Sign in unless signed in already, and make an upload token if there is none.'''
+    if args.force:
+        auth(args.upload_token_path, force_acquire=True)
+        return
     app = app_url()
     creds = signed_in(app)
     if creds is not None:
@@ -169,10 +172,6 @@ def sign_in(args, cwd):
     if creds is None:
         login(app)
     auth(args.upload_token_path)
-
-
-def authenticate(args, cwd):
-    auth(args.upload_token_path, force_acquire=True)
 
 
 UPLOAD_TOKEN_HELP = (
@@ -285,17 +284,14 @@ sp = subparsers.add_parser(
     help='sign in to Territory',
     description=
         'Sign in through the web app in your browser. The sign-in is kept, '
-        'and an upload token is made with it.')
+        'and an upload token is made with it. If you are signed in already, '
+        'it says as whom.')
 sp.set_defaults(func=sign_in)
 sp.add_argument(
-    '--upload-token-path',
-    type=Path,
-    help=UPLOAD_TOKEN_HELP)
-
-sp = subparsers.add_parser(
-    'authenticate',
-    help='sign in again and make a new upload token')
-sp.set_defaults(func=authenticate)
+    '--force',
+    action='store_true',
+    help='sign in again and replace the upload token, for another account '
+        'or after you revoked the token in the web app')
 sp.add_argument(
     '--upload-token-path',
     type=Path,
