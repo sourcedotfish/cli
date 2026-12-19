@@ -35,6 +35,10 @@ def main(argv=None):
     args.func(args, cwd)
 
 
+# the files the repository has, for the indexer
+FILE_LISTING_PATH = Path('.territory', 'file_listing')
+
+
 @dataclass
 class Package:
     work_dir: Path
@@ -83,10 +87,10 @@ def index(args, cwd):
         td = Path(td)
         captured_files: set[Path] = set()
 
-        tfl = Path(td, 'TERRITORY_FILE_LISTING')
-        repo_files = list_repo_files(cwd)
-        tfl.write_text(repo_files)
-        captured_files.update(Path(cwd, p) for p in repo_files.split('\n'))
+        listing = Path(td, 'file_listing')
+        repo_files = list_repo_files(repo_root)
+        listing.write_text(''.join(f + '\n' for f in repo_files))
+        captured_files.update(repo_root / f for f in repo_files)
 
         package = Package(
             work_dir=cwd,
@@ -105,7 +109,7 @@ def index(args, cwd):
         tarball_path = Path(tarball_in, 'territory_upload.tar.gz')
         added = set()
         with tarfile.open(tarball_path, 'w:gz') as output:
-            output.add(tfl, arcname=repo_root / 'TERRITORY_FILE_LISTING')
+            output.add(listing, arcname=repo_root / FILE_LISTING_PATH)
             lang.add_to_tar_file(package, output)
             for path in tqdm.tqdm(package.captured_files, 'compressing'):
                 if not path.exists():

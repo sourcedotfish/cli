@@ -19,7 +19,7 @@ AUTHORIZER_DIR = Path(__file__).parent / 'authorizer'
 
 TEST_REPO_EXPECTED_FILES = {
     'c': [
-        'TERRITORY_FILE_LISTING',
+        '.territory/file_listing',
         'shared.h',
         'mod1.c',
         'compile_commands.json',
@@ -28,7 +28,7 @@ TEST_REPO_EXPECTED_FILES = {
         'dir/mod2.c',
     ],
     'go': [
-        'TERRITORY_FILE_LISTING',
+        '.territory/file_listing',
         'go.mod',
         'main.go',
         '.territory/uim',
@@ -36,7 +36,7 @@ TEST_REPO_EXPECTED_FILES = {
         '.territory/uim/search.uim',
     ],
     'python': [
-        'TERRITORY_FILE_LISTING',
+        '.territory/file_listing',
         'example.py',
         '.territory/uim',
         '.territory/uim/nodes.uim',
@@ -158,6 +158,65 @@ def test_pull_request_arguments(tmp_path, capsys, args):
 
     assert '--pr' in capsys.readouterr().err
     assert not (tmp_path / 'territory_upload.tar.gz').exists()
+
+
+def tarball_names(tarball_path, root):
+    with tarfile.open(tarball_path, 'r:gz') as tf:
+        return {n.removeprefix(str(root).lstrip('/') + '/') for n in tf.getnames()}
+
+
+def tarball_listing(tarball_path, root):
+    with tarfile.open(tarball_path, 'r:gz') as tf:
+        name = str(root / '.territory/file_listing').lstrip('/')
+        return tf.extractfile(name).read().decode().splitlines()
+
+
+def test_listing_is_of_the_whole_repository(tmp_path):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    (repo_path / 'sub').mkdir()
+    (repo_path / 'sub/inner.py').write_text('x = 1\n')
+    (repo_path / 'ünï.py').write_text('y = 2\n')
+    check_call(['git', '-C', repo_path, 'add', '.'])
+    check_call(['git', '-C', repo_path, 'commit', '-qm', 'more'])
+    root = repo_path.resolve()
+
+    main(['-C', str(repo_path / 'sub'), 'index', '--tarball-only', '-l', 'python'])
+
+    tarball = root / 'territory_upload.tar.gz'
+    assert tarball_listing(tarball, root) == ['example.py', 'sub/inner.py', 'ünï.py']
+    assert {'example.py', 'sub/inner.py', 'ünï.py'} <= tarball_names(tarball, root)
+
+
+def test_c_database_found_below(tmp_path):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='c')
+    root = repo_path.resolve()
+    # the database of a build directory, not where the command runs
+    (root / 'build').mkdir()
+    (root / 'compile_commands.json').rename(root / 'build/compile_commands.json')
+
+    main(['-C', str(repo_path), 'index', '--tarball-only', '-l', 'c'])
+
+    names = tarball_names(root / 'territory_upload.tar.gz', root)
+    assert {'build/compile_commands.json', 'Makefile', 'mod1.c', 'dir/mod2.c', 'shared.h'} <= names
+    assert 'compile_commands.json' not in names
+
+
+def test_committed_c_database_is_sent_rewritten(tmp_path):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='c')
+    check_call(['git', '-C', repo_path, 'add', 'compile_commands.json'])
+    check_call(['git', '-C', repo_path, 'commit', '-qm', 'database'])
+    root = repo_path.resolve()
+
+    main(['-C', str(repo_path), 'index', '--tarball-only', '-l', 'c'])
+
+    with tarfile.open(root / 'territory_upload.tar.gz', 'r:gz') as tf:
+        name = str(root / 'compile_commands.json').lstrip('/')
+        assert [m.name for m in tf.getmembers()].count(name) == 1
+        commands = json.loads(tf.extractfile(name).read())
+    assert all('-target' in c['arguments'] for c in commands)
 
 
 @pytest.mark.parametrize('lang', ['c', 'go', 'python'])

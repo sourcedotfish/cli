@@ -1,4 +1,10 @@
-from territory.c import collect_details, read_compile_commands, remove_arg, parse_vee
+from pathlib import Path
+from shutil import which
+import json
+
+from territory.c import (
+    collect_details, find_compile_commands, merge_compile_commands, read_compile_commands,
+    remove_arg, parse_vee)
 from territory_testlib import init_repo
 
 
@@ -7,7 +13,7 @@ def test_collect_details(tmp_path):
     cc_data = read_compile_commands(tmp_path / 'repo/compile_commands.json')
     td = tmp_path / 't'
     td.mkdir()
-    paths = collect_details(td, tmp_path / 'repo', cc_data)
+    paths = collect_details(td, cc_data)
     assert '-target' in cc_data[0]['arguments']
     assert '-target' in cc_data[1]['arguments']
     assert tmp_path / 'repo/mod1.c' in paths
@@ -23,7 +29,7 @@ def test_collect_details_cc_error(tmp_path):
     cc_data = read_compile_commands(tmp_path / 'repo/compile_commands.json')
     td = tmp_path / 't'
     td.mkdir()
-    paths = collect_details(td, tmp_path / 'repo', cc_data)
+    paths = collect_details(td, cc_data)
     assert '-target' in cc_data[0]['arguments']
     assert '-target' in cc_data[1]['arguments']
     assert tmp_path / 'repo/mod1.c' in paths
@@ -69,3 +75,73 @@ End of search list.
         '/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/include',
         '/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks',
     ]
+
+
+def test_each_command_gets_its_dependencies(tmp_path):
+    # one file compiled many times, each time including another header
+    cc = which('clang')
+    (tmp_path / 'variant.c').write_text(''.join(
+        f'#{"if" if i == 0 else "elif"} V == {i}\n#include "h{i}.h"\n' for i in range(12)) + '#endif\n')
+    for i in range(12):
+        (tmp_path / f'h{i}.h').write_text(f'int h{i};\n')
+    cc_data = [
+        {'directory': str(tmp_path), 'file': 'variant.c', 'arguments': [cc, '-c', f'-DV={i}', 'variant.c']}
+        for i in range(12)]
+    td = tmp_path / 't'
+    td.mkdir()
+
+    paths = collect_details(td, cc_data)
+
+    assert {tmp_path / f'h{i}.h' for i in range(12)} <= paths
+
+
+def write_db(path: Path, commands):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(commands))
+    return path
+
+
+def test_compile_commands_found_in_the_repository(tmp_path):
+    repo = tmp_path / 'repo'
+    work_dir = repo / 'build' / 'debug'
+    work_dir.mkdir(parents=True)
+    for db in ['compile_commands.json', 'build/compile_commands.json', 'z/compile_commands.json',
+               'a/b/compile_commands.json', '.git/compile_commands.json']:
+        write_db(repo / db, [])
+
+    assert find_compile_commands(repo, work_dir) == [
+        repo / 'build/compile_commands.json',   # above the working directory, the nearest first
+        repo / 'compile_commands.json',
+        repo / 'z/compile_commands.json',       # then the others, the shallowest first
+        repo / 'a/b/compile_commands.json',
+    ]
+
+
+def test_compile_commands_merged(tmp_path, capsys):
+    for f in ['a.c', 'b.c', 'c.c']:
+        (tmp_path / f).write_text('')
+    first = write_db(tmp_path / 'build1/compile_commands.json', [
+        {'directory': '..', 'file': 'a.c', 'command': 'cc -DONE -c a.c'},
+        {'directory': str(tmp_path), 'file': 'a.c', 'command': 'cc -DTWO -c a.c'},
+        {'directory': str(tmp_path), 'file': 'gone.c', 'command': 'cc -c gone.c'},
+    ])
+    broken = tmp_path / 'broken/compile_commands.json'
+    broken.parent.mkdir()
+    broken.write_text('{')
+    second = write_db(tmp_path / 'build2/compile_commands.json', [
+        {'directory': str(tmp_path), 'file': 'a.c', 'command': 'cc -DTHREE -c a.c'},
+        {'directory': str(tmp_path), 'file': 'b.c', 'arguments': ['cc', '-c', 'b.c']},
+    ])
+
+    merged = merge_compile_commands([first, broken, second])
+
+    assert merged == [
+        # a relative directory is the database's
+        {'directory': str(tmp_path / 'build1/..'), 'file': 'a.c', 'arguments': ['cc', '-DONE', '-c', 'a.c']},
+        {'directory': str(tmp_path), 'file': 'a.c', 'arguments': ['cc', '-DTWO', '-c', 'a.c']},
+        {'directory': str(tmp_path), 'file': 'b.c', 'arguments': ['cc', '-c', 'b.c']},
+    ]
+    out = capsys.readouterr().out
+    assert f'{first}: skipped 1 of 3 commands' in out
+    assert f'skipping {broken}' in out
+    assert f'{second}: skipped 1 of 2 commands' in out

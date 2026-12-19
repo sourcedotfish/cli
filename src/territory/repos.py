@@ -136,7 +136,7 @@ def guess_lang(repo_root: Path):
     '''The language most of the files in the repository are in.'''
     counts = Counter(
         EXTENSION_LANGS.get(Path(f).suffix.lower())
-        for f in list_repo_files(repo_root).splitlines())
+        for f in list_repo_files(repo_root))
     counts.pop(None, None)
     return counts.most_common(1)[0][0] if counts else 'c'
 

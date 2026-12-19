@@ -15,8 +15,10 @@ def find_repo_root(p):
     return root
 
 
-def list_repo_files(dir):
-    return check_output(['git', 'ls-files'], cwd=dir, text=True).strip()
+def list_repo_files(dir) -> list[str]:
+    '''The files git tracks in `dir` and below, relative to it.'''
+    # -z: names as they are, not quoted
+    return [f for f in check_output(['git', 'ls-files', '-z'], cwd=dir, text=True).split('\0') if f]
 
 
 def get_branch(dir):

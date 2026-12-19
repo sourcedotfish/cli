@@ -61,21 +61,17 @@ you run them in and those above it.
 
 ## 4. Index the code
 
-### For C/C++ Projects
-In the directory containing `compile_commands.json` run:
-
-```bash
-territory index
-```
-
-### For Go and Python Projects
 In your git repository run:
 
 ```bash
 territory index
 ```
-We will scan the repo for modules, package parse results and send the code
-for indexing.
+
+For C/C++ it uses every `compile_commands.json` in the repository, those in
+build directories included.  Where several of them compile the same file, the
+one in the directory you run it in, or nearest above it, counts.  For Go and
+Python we will scan the repo for modules, package parse results and send the
+code for indexing.
 
 Once the upload finishes, indexing will start.
 
