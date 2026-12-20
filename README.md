@@ -100,16 +100,18 @@ Non-interactive authentication
 ==============================
 
 In case you need to run the upload in an environment where the browser
-authentication flow is not suitable (e.g. a CI build), you can provide
-the necessary token manually.
+authentication flow is not suitable (e.g. a CI build), give the CLI an access
+token instead.
 
-1.  In "Settings" go to to
-    [Upload tokens](https://app.territory.dev/upload-tokens).
-2.  Create a new token and save its text to a file.
-3.  Point the CLI to the file by adding the `--upload-token-path`, e.g.:
+1.  In "Settings" go to
+    [Access tokens](https://app.source.fish/access-tokens).
+2.  Create a new token: to index, it needs to see and register your
+    repositories and to upload code (what is checked at first).  Choose
+    how long it lasts, and save its text to a file.
+3.  Point the CLI to the file with `--token-path`, e.g.:
     ```
-    territory bind my-repo --upload-token-path /path/to/token
-    territory index --upload-token-path /path/to/token
+    territory bind my-repo --token-path /path/to/token
+    territory index --token-path /path/to/token
     ```
     A fresh checkout, such as a CI build's, is not bound to a repository:
     run `territory bind` in it as above, pass `--repo-id` to

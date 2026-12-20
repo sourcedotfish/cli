@@ -282,7 +282,7 @@ def api(mock_authserver, monkeypatch, tmp_path):
 def run(repo_path, *args):
     # with the token the api fixture wrote above the repositories
     token_path = next(d / 'upload_token' for d in repo_path.parents if (d / 'upload_token').exists())
-    main(['-C', str(repo_path), *args, '--upload-token-path', str(token_path)])
+    main(['-C', str(repo_path), *args, '--token-path', str(token_path)])
 
 
 def binding(repo_path):
