@@ -41,8 +41,11 @@ def _request(method, path, token, **kwargs):
     if not response.ok:
         print('HTTP status', response.status_code)
         message = _error_message(response)
-        if 'upload token' in message:
-            message += '\nCheck the file given with --upload-token-path, or leave it out to use your sign-in.'
+        if token.count(':') == 2 and response.status_code in (401, 403):
+            # an access token from a file
+            message += ('\nThe access token given with --token-path was not accepted, or does not '
+                        'allow this. Make one that does in the web app (Access tokens), or leave '
+                        'the option out to use your sign-in.')
         elif 'scope' in message or 'access token' in message:
             message += '\nRun `territory login --force` to sign in again.'
         elif 'display name' in message:

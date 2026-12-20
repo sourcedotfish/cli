@@ -189,8 +189,8 @@ def sign_out(args, cwd):
 
 
 UPLOAD_TOKEN_HELP = (
-    'file with an upload token (made in the web app) to use instead of your '
-    'sign-in, as in CI')
+    'file with an access token (made in the web app, under Access tokens) to '
+    'use instead of your sign-in, as in CI')
 
 parser = ArgumentParser()
 parser.add_argument('-C', type=Path, help='execute in a directory', metavar='PARSEDIR')
@@ -208,7 +208,8 @@ sp = subparsers.add_parser(
         'indexes the code into it. Asks you to confirm its details first.')
 sp.set_defaults(func=init)
 sp.add_argument(
-    '--upload-token-path',
+    '--token-path', '--upload-token-path',
+    dest='upload_token_path',
     type=Path,
     help=UPLOAD_TOKEN_HELP)
 sp.add_argument('--root', help='root directory of the repository (default: the git checkout\'s)')
@@ -239,7 +240,8 @@ sp.add_argument(
     metavar='REPO-NAME',
     help='name (or id) of the repository; without it, choose from a list of yours')
 sp.add_argument(
-    '--upload-token-path',
+    '--token-path', '--upload-token-path',
+    dest='upload_token_path',
     type=Path,
     help=UPLOAD_TOKEN_HELP)
 
@@ -257,7 +259,8 @@ sp.add_argument(
     choices=['c', 'c++', 'go', 'python'],
     help='language to parse (default: that of the bound repository, or c)')
 sp.add_argument(
-    '--upload-token-path',
+    '--token-path', '--upload-token-path',
+    dest='upload_token_path',
     type=Path,
     help=UPLOAD_TOKEN_HELP)
 sp.add_argument(
