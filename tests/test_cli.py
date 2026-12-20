@@ -706,14 +706,13 @@ def test_status_of_a_repository_not_visible(api, tmp_path, capsys):
 def test_init_refused_for_the_account(api, tmp_path):
     repo_path = tmp_path / 'repo'
     init_repo(repo_path, lang='python')
-    api.refusals['POST /repos'] = ({'error': 'Choose a display name first'}, 400)
+    api.refusals['POST /repos'] = ({'error': 'Private repositories are not available to you'}, 403)
 
     with pytest.raises(SystemExit) as raised:
-        run(repo_path, 'init', '--yes', '--name', 'mine', '--public')
+        run(repo_path, 'init', '--yes', '--name', 'mine', '--private')
 
     assert str(raised.value) == (
-        'SourceFish did not register mine (HTTP 400): Choose a display name first\n'
-        f'Your account is in the web app: {api.location}/account')
+        'Error from SourceFish (HTTP 403): Private repositories are not available to you')
     assert not (repo_path / '.sourcefish').exists()
 
 
