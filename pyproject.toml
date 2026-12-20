@@ -3,9 +3,9 @@ requires = ["flit_core >=3.2,<4"]
 build-backend = "flit_core.buildapi"
 
 [project]
-name = "territory"
+name = "sourcefish"
 dynamic = ["version", "description"]
-authors = [{name = "Paweł Z. Stiasny", email = "pawel@territory.dev"}]
+authors = [{name = "Paweł Z. Stiasny", email = "pavel@source.fish"}]
 readme = "README.md"
 dependencies = [
     "requests >= 2.32.3, <3",
@@ -20,8 +20,8 @@ test = [
 ]
 
 [project.urls]
-Home = "https://territory.dev"
+Home = "https://source.fish"
 Source = "https://github.com/territory-dev/cli"
 
 [project.scripts]
-territory = "territory.cli:main"
+sourcefish = "sourcefish.cli:main"

@@ -1,6 +1,6 @@
-'''Signing in to Territory with OAuth.
+'''Signing in to SourceFish with OAuth.
 
-The command is the client `territory-cli` of Territory's OAuth authorization
+The command is the client `sourcefish-cli` of SourceFish's OAuth authorization
 server: it opens the server's authorization page in the browser, where the
 user confirms in the web app, and gets the code back on a loopback redirect,
 with PKCE (RFC 8252). The access token lives for an hour; the refresh token,
@@ -33,22 +33,22 @@ from platformdirs import user_config_path
 DEFAULT_APP_URL = 'https://app.source.fish'
 DEFAULT_API_URL = 'https://maps.source.fish'
 
-CLIENT_ID = 'territory-cli'
+CLIENT_ID = 'sourcefish-cli'
 SCOPE = 'repos code:upload code:read offline_access'
 
 
 def app_url() -> str:
     '''The web app to sign in through.'''
-    return (os.environ.get('TERRITORY_APP_URL') or DEFAULT_APP_URL).rstrip('/')
+    return (os.environ.get('SOURCEFISH_APP_URL') or DEFAULT_APP_URL).rstrip('/')
 
 
 def api_url() -> str:
-    '''The Territory API, which is also where its authorization server is.'''
-    return os.environ.get('TERRITORY_UPLOAD_API', DEFAULT_API_URL).rstrip('/')
+    '''The SourceFish API, which is also where its authorization server is.'''
+    return os.environ.get('SOURCEFISH_UPLOAD_API', DEFAULT_API_URL).rstrip('/')
 
 
 def issuer() -> str:
-    return os.environ.get('TERRITORY_OAUTH_ISSUER') or f'{api_url()}/oauth'
+    return os.environ.get('SOURCEFISH_OAUTH_ISSUER') or f'{api_url()}/oauth'
 
 
 def server_metadata(issuer: str) -> dict:
@@ -65,11 +65,11 @@ def config_file(name: str, app: str) -> Path:
     if app != DEFAULT_APP_URL:
         stem, dot, ext = name.partition('.')
         name = f"{stem}-{re.sub(r'[^A-Za-z0-9]+', '-', urlparse(app).netloc).strip('-')}{dot}{ext}"
-    return user_config_path('Territory') / name
+    return user_config_path('SourceFish') / name
 
 
 def credentials_path(app: str) -> Path:
-    return Path(os.environ.get('TERRITORY_CLI_CREDENTIALS') or config_file('credentials.json', app))
+    return Path(os.environ.get('SOURCEFISH_CLI_CREDENTIALS') or config_file('credentials.json', app))
 
 
 def jwt_claims(token: str) -> dict:
@@ -209,7 +209,7 @@ def signed_in(app: str) -> Credentials | None:
     return Credentials.load(credentials_path(app))
 
 
-PAGE = '''<!DOCTYPE html><html><head><meta charset="utf-8"><title>Territory</title></head>
+PAGE = '''<!DOCTYPE html><html><head><meta charset="utf-8"><title>SourceFish</title></head>
 <body style="font-family: sans-serif; text-align: center; margin-top: 20vh">
 <p>{}</p></body></html>'''
 
@@ -220,7 +220,7 @@ def login(app: str, timeout_s: float = 5 * 60) -> Credentials:
     try:
         metadata = server_metadata(the_issuer)
     except requests.RequestException as e:
-        raise SystemExit(f'Could not reach Territory to sign in ({the_issuer}): {e}')
+        raise SystemExit(f'Could not reach SourceFish to sign in ({the_issuer}): {e}')
     verifier = secrets.token_urlsafe(64)
     state = secrets.token_urlsafe(24)
     received: dict = {}
@@ -242,7 +242,7 @@ def login(app: str, timeout_s: float = 5 * 60) -> Credentials:
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.end_headers()
             self.wfile.write(PAGE.format(
-                'Signed in to Territory. You can close this tab.' if ok
+                'Signed in to SourceFish. You can close this tab.' if ok
                 else 'Not signed in. You can close this tab.').encode())
             done.set()
 
@@ -262,7 +262,7 @@ def login(app: str, timeout_s: float = 5 * 60) -> Credentials:
         'code_challenge_method': 'S256',
         'resource': api_url(),
     })
-    print('Sign in to Territory in your browser and click Authorize there.')
+    print('Sign in to SourceFish in your browser and click Authorize there.')
     print(f'If it does not open, open {url}')
     webbrowser.open(url)
 

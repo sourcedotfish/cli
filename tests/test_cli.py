@@ -12,16 +12,16 @@ import time
 from flask import Flask, request
 import pytest
 
-from territory.cli import main
-from territory.signin import Credentials
-from territory_testlib import init_repo
+from sourcefish.cli import main
+from sourcefish.signin import Credentials
+from sourcefish_testlib import init_repo
 from oauth_fake import ACCESS_TOKEN, AuthServer
 
 
 
 TEST_REPO_EXPECTED_FILES = {
     'c': [
-        '.territory/file_listing',
+        '.sourcefish/file_listing',
         'shared.h',
         'mod1.c',
         'compile_commands.json',
@@ -30,19 +30,19 @@ TEST_REPO_EXPECTED_FILES = {
         'dir/mod2.c',
     ],
     'go': [
-        '.territory/file_listing',
+        '.sourcefish/file_listing',
         'go.mod',
         'main.go',
-        '.territory/uim',
-        '.territory/uim/nodes.uim',
-        '.territory/uim/search.uim',
+        '.sourcefish/uim',
+        '.sourcefish/uim/nodes.uim',
+        '.sourcefish/uim/search.uim',
     ],
     'python': [
-        '.territory/file_listing',
+        '.sourcefish/file_listing',
         'example.py',
-        '.territory/uim',
-        '.territory/uim/nodes.uim',
-        '.territory/uim/search.uim',
+        '.sourcefish/uim',
+        '.sourcefish/uim/nodes.uim',
+        '.sourcefish/uim/search.uim',
     ],
 }
 
@@ -90,10 +90,10 @@ BUILD_REQUESTS = {
 @pytest.mark.parametrize('lang', ['c', 'go', 'python'])
 def test_upload(mock_authserver, monkeypatch, tmp_path, lang):
     # the first upload signs in
-    monkeypatch.setenv('TERRITORY_APP_URL', mock_authserver.location)
-    monkeypatch.setenv('TERRITORY_CLI_CREDENTIALS', str(tmp_path / 'credentials.json'))
+    monkeypatch.setenv('SOURCEFISH_APP_URL', mock_authserver.location)
+    monkeypatch.setenv('SOURCEFISH_CLI_CREDENTIALS', str(tmp_path / 'credentials.json'))
     monkeypatch.setattr('webbrowser.open', mock_authserver.auth.browser())
-    monkeypatch.setenv('TERRITORY_UPLOAD_API', mock_authserver.location)
+    monkeypatch.setenv('SOURCEFISH_UPLOAD_API', mock_authserver.location)
     repo_path = tmp_path / 'repo'
     init_repo(repo_path, lang=lang)
 
@@ -123,7 +123,7 @@ def test_upload(mock_authserver, monkeypatch, tmp_path, lang):
 
 
 def test_upload_pull_request(mock_authserver, monkeypatch, tmp_path):
-    monkeypatch.setenv('TERRITORY_UPLOAD_API', mock_authserver.location)
+    monkeypatch.setenv('SOURCEFISH_UPLOAD_API', mock_authserver.location)
     repo_path = tmp_path / 'repo'
     init_repo(repo_path, lang='python')
     # as a CI checkout of a pull request leaves it: no branch to name
@@ -160,7 +160,7 @@ def test_pull_request_arguments(tmp_path, capsys, args):
         main(['-C', str(tmp_path), 'index', '-l', 'python', *args])
 
     assert '--pr' in capsys.readouterr().err
-    assert not (tmp_path / 'territory_upload.tar.gz').exists()
+    assert not (tmp_path / 'sourcefish_upload.tar.gz').exists()
 
 
 def tarball_names(tarball_path, root):
@@ -170,7 +170,7 @@ def tarball_names(tarball_path, root):
 
 def tarball_listing(tarball_path, root):
     with tarfile.open(tarball_path, 'r:gz') as tf:
-        name = str(root / '.territory/file_listing').lstrip('/')
+        name = str(root / '.sourcefish/file_listing').lstrip('/')
         return tf.extractfile(name).read().decode().splitlines()
 
 
@@ -186,7 +186,7 @@ def test_listing_is_of_the_whole_repository(tmp_path):
 
     main(['-C', str(repo_path / 'sub'), 'index', '--tarball-only', '-l', 'python'])
 
-    tarball = root / 'territory_upload.tar.gz'
+    tarball = root / 'sourcefish_upload.tar.gz'
     assert tarball_listing(tarball, root) == ['example.py', 'sub/inner.py', 'ünï.py']
     assert {'example.py', 'sub/inner.py', 'ünï.py'} <= tarball_names(tarball, root)
 
@@ -201,7 +201,7 @@ def test_c_database_found_below(tmp_path):
 
     main(['-C', str(repo_path), 'index', '--tarball-only', '-l', 'c'])
 
-    names = tarball_names(root / 'territory_upload.tar.gz', root)
+    names = tarball_names(root / 'sourcefish_upload.tar.gz', root)
     assert {'build/compile_commands.json', 'Makefile', 'mod1.c', 'dir/mod2.c', 'shared.h'} <= names
     assert 'compile_commands.json' not in names
 
@@ -215,7 +215,7 @@ def test_committed_c_database_is_sent_rewritten(tmp_path):
 
     main(['-C', str(repo_path), 'index', '--tarball-only', '-l', 'c'])
 
-    with tarfile.open(root / 'territory_upload.tar.gz', 'r:gz') as tf:
+    with tarfile.open(root / 'sourcefish_upload.tar.gz', 'r:gz') as tf:
         name = str(root / 'compile_commands.json').lstrip('/')
         assert [m.name for m in tf.getmembers()].count(name) == 1
         commands = json.loads(tf.extractfile(name).read())
@@ -235,7 +235,7 @@ def test_tarball_only(tmp_path, lang):
         '-l', lang
     ])
 
-    tarball_path = tmp_path/'repo/territory_upload.tar.gz'
+    tarball_path = tmp_path/'repo/sourcefish_upload.tar.gz'
     assert tarball_path.exists()
     with tarball_path.open('rb') as fo:
         with tarfile.open(fileobj=fo, mode='r:gz') as tf:
@@ -266,9 +266,9 @@ def answers(monkeypatch):
 @pytest.fixture
 def api(mock_authserver, monkeypatch, tmp_path):
     '''The mock API, and a token for it in tmp_path/access_token.'''
-    monkeypatch.setenv('TERRITORY_UPLOAD_API', mock_authserver.location)
-    monkeypatch.setenv('TERRITORY_APP_URL', mock_authserver.location)
-    monkeypatch.setenv('TERRITORY_CLI_CREDENTIALS', str(tmp_path / 'credentials.json'))
+    monkeypatch.setenv('SOURCEFISH_UPLOAD_API', mock_authserver.location)
+    monkeypatch.setenv('SOURCEFISH_APP_URL', mock_authserver.location)
+    monkeypatch.setenv('SOURCEFISH_CLI_CREDENTIALS', str(tmp_path / 'credentials.json'))
     (tmp_path / 'access_token').write_text('testtoken')
 
     def no_browser(*args, **kwargs):
@@ -285,7 +285,7 @@ def run(repo_path, *args):
 
 
 def binding(repo_path):
-    return json.loads((repo_path / '.territory/repo.json').read_text())
+    return json.loads((repo_path / '.sourcefish/repo.json').read_text())
 
 
 REPOS = [
@@ -313,7 +313,7 @@ def test_init_then_index(api, tmp_path, answers, capsys):
         'Visibility (public, private) [public]: ',
         f'Register my_project (python, public, https://example.com/team/My.Project.git) from {repo_path.resolve()}? [Y/n] ',
     ]
-    assert 'territory bind taken' in capsys.readouterr().out
+    assert 'sourcefish bind taken' in capsys.readouterr().out
     assert api.created == [{
         'name': 'my_project',
         'public': True,
@@ -345,14 +345,14 @@ def test_init_declined(api, tmp_path, answers):
         f'Register repo (go, private) from {repo_path.resolve()}? [Y/n] ',
     ]
     assert api.created == []
-    assert not (repo_path / '.territory').exists()
+    assert not (repo_path / '.sourcefish').exists()
 
 
 def test_init_in_a_bound_checkout(api, tmp_path, answers):
     repo_path = tmp_path / 'repo'
     init_repo(repo_path, lang='python')
-    (repo_path / '.territory').mkdir()
-    (repo_path / '.territory/repo.json').write_text('{"id": "r0", "name": "old", "lang": "c"}')
+    (repo_path / '.sourcefish').mkdir()
+    (repo_path / '.sourcefish/repo.json').write_text('{"id": "r0", "name": "old", "lang": "c"}')
     answers.given = ['', '']
 
     run(repo_path, 'init')
@@ -388,7 +388,7 @@ def test_init_with_another_root(api, tmp_path, answers, capsys):
     assert f'{inner}/nope is not a directory in a git repository.' in capsys.readouterr().out
     assert api.created[0]['name'] == 'outer'
     assert binding(outer)['id'] == 'new_repo_id'
-    assert not (inner / '.territory').exists()
+    assert not (inner / '.sourcefish').exists()
 
     # run inside, it finds the root above
     api.expected_build_request = {
@@ -407,10 +407,10 @@ def test_nested_checkout_is_a_root_of_its_own(api, tmp_path):
     run(inner, 'index', '--tarball-only', '-l', 'python')
     run(inner, 'bind', 'two')
 
-    assert (inner / 'territory_upload.tar.gz').exists()
-    assert not (outer / 'territory_upload.tar.gz').exists()
+    assert (inner / 'sourcefish_upload.tar.gz').exists()
+    assert not (outer / 'sourcefish_upload.tar.gz').exists()
     assert binding(inner)['id'] == 'r2'
-    assert not (outer / '.territory').exists()
+    assert not (outer / '.sourcefish').exists()
 
 
 @pytest.mark.parametrize('name', ['two', 'r2'])
@@ -451,14 +451,14 @@ def test_bind_by_name_fails(api, tmp_path, repos, message):
     with pytest.raises(SystemExit, match=message):
         run(repo_path, 'bind', 'three' if repos == REPOS else 'two')
 
-    assert not (repo_path / '.territory').exists()
+    assert not (repo_path / '.sourcefish').exists()
 
 
 def test_index_needs_a_bound_repository(api, tmp_path):
     repo_path = tmp_path / 'repo'
     init_repo(repo_path, lang='python')
 
-    with pytest.raises(SystemExit, match='territory init'):
+    with pytest.raises(SystemExit, match='sourcefish init'):
         run(repo_path, 'index')
 
     assert api.upload_intent_created is False
@@ -485,7 +485,7 @@ def test_init_with_yes_refuses_what_it_would_ask_again(api, tmp_path, answers):
     init_repo(repo_path, lang='python')
     api.repos = [{'id': 'r1', 'name': 'taken', 'lang': 'c'}]
 
-    with pytest.raises(SystemExit, match='territory bind taken'):
+    with pytest.raises(SystemExit, match='sourcefish bind taken'):
         run(repo_path, 'init', '--yes', '--name', 'taken')
     with pytest.raises(SystemExit, match='Use up to 30 letters'):
         run(repo_path, 'init', '--yes', '--name', 'not a name')
@@ -504,7 +504,7 @@ def head(repo_path):
     return check_output(['git', '-C', repo_path, 'rev-parse', 'HEAD'], text=True).strip()
 
 
-def test_status_of_a_checkout_not_in_territory(api, tmp_path, capsys):
+def test_status_of_a_checkout_not_in_sourcefish(api, tmp_path, capsys):
     repo_path = tmp_path / 'repo'
     init_repo(repo_path, lang='python')
 
@@ -517,13 +517,13 @@ def test_status_of_a_checkout_not_in_territory(api, tmp_path, capsys):
     assert info['languages'] == {'python': 1}
     assert 'compilation_databases' not in info
     assert info['signed_in_as'] is None
-    assert 'territory init' in info['next_steps'][0]
-    assert 'territory login' in info['next_steps'][-1]
+    assert 'sourcefish init' in info['next_steps'][0]
+    assert 'sourcefish login' in info['next_steps'][-1]
 
 
 def bound(repo_path, repo_id='r1'):
-    (repo_path / '.territory').mkdir()
-    (repo_path / '.territory/repo.json').write_text(json.dumps({'id': repo_id, 'name': 'one', 'lang': 'python'}))
+    (repo_path / '.sourcefish').mkdir()
+    (repo_path / '.sourcefish/repo.json').write_text(json.dumps({'id': repo_id, 'name': 'one', 'lang': 'python'}))
 
 
 def test_status_of_a_bound_checkout(api, tmp_path, capsys):
@@ -534,20 +534,20 @@ def test_status_of_a_bound_checkout(api, tmp_path, capsys):
 
     info = status_json(repo_path, capsys)
     assert info['indexed'] is None
-    assert info['next_steps'][0].startswith('Nothing of branch main is indexed: `territory index`')
+    assert info['next_steps'][0].startswith('Nothing of branch main is indexed: `sourcefish index`')
 
     old = head(repo_path)
     api.builds['r1']['main'] = [{'id': 'b1', 'commit': old, 'commit_message': 'initial commit\n\n'}]
     info = status_json(repo_path, capsys)
     assert info['indexed'] == {'build': 'b1', 'commit': old, 'commit_message': 'initial commit',
                                'commits_behind': 0}
-    assert not any('territory index' in step for step in info['next_steps'])
+    assert not any('sourcefish index' in step for step in info['next_steps'])
 
     (repo_path / 'example.py').write_text('x = 2\n')
     check_call(['git', '-C', repo_path, 'commit', '-qam', 'change'])
     info = status_json(repo_path, capsys)
     assert info['indexed']['commits_behind'] == 1
-    assert info['next_steps'][0] == 'The current commit is not indexed: `territory index` sends it.'
+    assert info['next_steps'][0] == 'The current commit is not indexed: `sourcefish index` sends it.'
 
     capsys.readouterr()
     main(['-C', str(repo_path), 'status'])

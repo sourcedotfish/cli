@@ -1,6 +1,6 @@
 '''The SourceFish repository a checkout is bound to.
 
-`territory init` and `territory bind` keep its id in `.territory/repo.json` in
+`sourcefish init` and `sourcefish bind` keep its id in `.sourcefish/repo.json` in
 the repository's root directory, which `init` asks the user to confirm. The
 other commands look for it in the directory they run in and those above, and
 take the directory it is in for the root.
@@ -11,7 +11,7 @@ import json
 from .git import find_repo_root
 
 
-BINDING_PATH = Path('.territory', 'repo.json')
+BINDING_PATH = Path('.sourcefish', 'repo.json')
 
 
 def read_binding(repo_root: Path) -> dict | None:
@@ -22,9 +22,9 @@ def read_binding(repo_root: Path) -> dict | None:
     except FileNotFoundError:
         return None
     except ValueError:
-        raise SystemExit(f'{path} is damaged: run `territory bind` to bind this checkout again.')
+        raise SystemExit(f'{path} is damaged: run `sourcefish bind` to bind this checkout again.')
     if not isinstance(binding, dict) or not binding.get('id'):
-        raise SystemExit(f'{path} is damaged: run `territory bind` to bind this checkout again.')
+        raise SystemExit(f'{path} is damaged: run `sourcefish bind` to bind this checkout again.')
     return binding
 
 

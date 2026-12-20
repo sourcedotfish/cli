@@ -1,5 +1,5 @@
-Uploading sources with the territory.dev CLI client
-===================================================
+Uploading sources with the SourceFish CLI client
+================================================
 
 Watch a video walkthrough:
 
@@ -19,7 +19,7 @@ go mod download
 ```
 
 ### For Python Projects
-If your project has a virtualenv, activate it when you run `territory index`, or
+If your project has a virtualenv, activate it when you run `sourcefish index`, or
 keep it in `.venv` in the repository's root: the imports are looked up in it.
 
 ## 2. Get the client
@@ -28,19 +28,19 @@ Install [uv](https://docs.astral.sh/uv/) and run the client with `uvx`, which
 fetches it and keeps it apart from your project's packages:
 
 ```bash
-uvx territory --help
+uvx sourcefish --help
 ```
 
-The commands below are written as `territory …`: run them as
-`uvx territory …`.  You can also install the client with pip, in a virtualenv:
-`pip install territory`.
+The commands below are written as `sourcefish …`: run them as
+`uvx sourcefish …`.  You can also install the client with pip, in a virtualenv:
+`pip install sourcefish`.
 
 ## 3. Register the repository
 
 In your git repository run:
 
 ```bash
-territory init
+sourcefish init
 ```
 
 It asks you to confirm the repository's root directory (by default the root of
@@ -50,27 +50,27 @@ browse the code you index, or private.  It suggests each.  To give them all at
 once and be asked nothing:
 
 ```bash
-territory init --yes --name my-repo --lang c --public
+sourcefish init --yes --name my-repo --lang c --public
 ```
 
 The first time you use the client, it opens the web browser, where you sign in
-and authorize it.  `territory login` does that on its own, and says who you
-are signed in as; `territory login --force` signs in again, for instance as
-another account.  `territory logout` ends the sign-in on this computer; the
+and authorize it.  `sourcefish login` does that on its own, and says who you
+are signed in as; `sourcefish login --force` signs in again, for instance as
+another account.  `sourcefish logout` ends the sign-in on this computer; the
 web app lists every app signed in to your account, under
 [Apps and tokens](https://app.source.fish/apps-and-tokens), and can end the
 sign-in of any of them.
 
 If the repository is registered already, because you added it in the web app
-or ran `territory init` in another checkout, bind this checkout to it instead:
+or ran `sourcefish init` in another checkout, bind this checkout to it instead:
 
 ```bash
-territory bind my-repo
+sourcefish bind my-repo
 ```
 
-Without a name, `territory bind` lists your repositories to choose from.
+Without a name, `sourcefish bind` lists your repositories to choose from.
 
-Both commands keep the repository's id in `.territory/repo.json` in the
+Both commands keep the repository's id in `.sourcefish/repo.json` in the
 repository's root directory.  The commands below look for it in the directory
 you run them in and those above it.
 
@@ -79,7 +79,7 @@ you run them in and those above it.
 In your git repository run:
 
 ```bash
-territory index
+sourcefish index
 ```
 
 For C/C++ it uses every `compile_commands.json` in the repository, those in
@@ -90,12 +90,12 @@ code for indexing.
 
 Once the upload finishes, indexing will start.
 
-`territory index` parses the language the repository was registered with;
+`sourcefish index` parses the language the repository was registered with;
 `-l c`, `-l go` or `-l python` overrides it.  With `--repo-id ID` it indexes
-into another of your repositories than the bound one.  `territory upload`, the
+into another of your repositories than the bound one.  `sourcefish upload`, the
 command's previous name, still works.
 
-`territory status` shows which repository the checkout is bound to, whether
+`sourcefish status` shows which repository the checkout is bound to, whether
 its current commit is indexed, and what to do next (`--json` for scripts).
 
 
@@ -113,19 +113,19 @@ token instead.
     how long it lasts, and save its text to a file.
 3.  Point the CLI to the file with `--token-path`, e.g.:
     ```
-    territory bind my-repo --token-path /path/to/token
-    territory index --token-path /path/to/token
+    sourcefish bind my-repo --token-path /path/to/token
+    sourcefish index --token-path /path/to/token
     ```
     A fresh checkout, such as a CI build's, is not bound to a repository:
-    run `territory bind` in it as above, pass `--repo-id` to
-    `territory index`, or commit `.territory/repo.json`.
+    run `sourcefish bind` in it as above, pass `--repo-id` to
+    `sourcefish index`, or commit `.sourcefish/repo.json`.
 
 
-Using Territory from Claude Code
+Using SourceFish from Claude Code
 ================================
 
-[Claude Code](https://claude.com/claude-code) can work with Territory through
-Territory's MCP service.  Once it is connected, Claude can:
+[Claude Code](https://claude.com/claude-code) can work with SourceFish through
+SourceFish's MCP service.  Once it is connected, Claude can:
 
 *   follow your code by definition and use instead of searching text: find a
     symbol, read a definition, list the places a symbol is used, and see what
@@ -139,14 +139,14 @@ Territory's MCP service.  Once it is connected, Claude can:
 In the checkout of the repository, run:
 
 ```bash
-uvx territory setup-claude
+uvx sourcefish setup-claude
 ```
 
 This checks that the service answers and registers it with Claude Code under
-the name `territory` (it runs `claude mcp add-json` for you and prints the
+the name `sourcefish` (it runs `claude mcp add-json` for you and prints the
 command).  Then Claude Code signs in to the service: it opens the browser,
-where you authorize it (it runs `claude mcp login territory`).  Whenever Claude
-Code connects, it runs `uvx territory mcp-headers`, which tells the service the
+where you authorize it (it runs `claude mcp login sourcefish`).  Whenever Claude
+Code connects, it runs `uvx sourcefish mcp-headers`, which tells the service the
 repository the checkout is bound to, or in a checkout that is not bound, the
 URL of its `origin` remote without any user name or password in it.  That is
 how the service knows which repository you mean.
@@ -154,8 +154,8 @@ how the service knows which repository you mean.
 ## 2. Index the repository
 
 Index the repository as described above, or ask Claude to: the service tells it
-how to use the `territory` command, so it can register the repository, bind it,
-index it and check on it with `territory status`.  For C and C++ it can also
+how to use the `sourcefish` command, so it can register the repository, bind it,
+index it and check on it with `sourcefish status`.  For C and C++ it can also
 make the `compile_commands.json`.  It asks you before it registers a
 repository.
 
@@ -165,7 +165,7 @@ your checkout.
 
 | Option            | Meaning                                                              |
 | ----------------- | -------------------------------------------------------------------- |
-| `--repo-id ID`    | Work on this Territory repository, instead of the bound one or the one found by the checkout's `origin`. |
+| `--repo-id ID`    | Work on this SourceFish repository, instead of the bound one or the one found by the checkout's `origin`. |
 | `--scope local`   | Default: connect in this directory only, private to you.             |
 | `--scope user`    | Connect in all your projects.  No repository is sent then (unless you give `--repo-id`): Claude selects it by the checkout it works in. |
 | `--scope project` | Write the connection to `.mcp.json` in this directory, to commit and share.  Claude Code asks each person to approve it. |
@@ -173,17 +173,17 @@ your checkout.
 
 ## 3. Use it
 
-Start `claude` in the repository.  `/mcp` lists `territory` and its tools.
+Start `claude` in the repository.  `/mcp` lists `sourcefish` and its tools.
 Then ask about the code, for example:
 
-*   "Using Territory, where is `parse_request` called from?"
-*   "Show me on a Territory map how an upload gets from the API handler to
+*   "Using SourceFish, where is `parse_request` called from?"
+*   "Show me on a SourceFish map how an upload gets from the API handler to
     the indexer."
 *   "Look at my map 'auth flow' and explain the function I have selected."
 
 Claude Code keeps its sign-in to the service and renews it while you work.  To
 sign in again, for instance as another account, use `/mcp` in Claude Code:
-select `territory` and choose Re-authenticate.  The `territory` command has a
-sign-in of its own, for registering and indexing (`territory login`).
+select `sourcefish` and choose Re-authenticate.  The `sourcefish` command has a
+sign-in of its own, for registering and indexing (`sourcefish login`).
 
-To disconnect, run `claude mcp remove territory`.
+To disconnect, run `claude mcp remove sourcefish`.

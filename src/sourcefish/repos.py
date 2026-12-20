@@ -59,7 +59,7 @@ def init(args, cwd):
         already = f'{repo_root} is bound to {bound.get("name")} ({bound["id"]}) already.'
         if args.yes:
             raise SystemExit(
-                f'{already} `territory status` shows it; without --yes you can register '
+                f'{already} `sourcefish status` shows it; without --yes you can register '
                 'a new repository anyway.')
         if not confirm(f'{already} Register a new repository anyway?', default=False):
             return
@@ -78,7 +78,7 @@ def init(args, cwd):
         if answer in taken:
             raise ValueError(
                 f'You have a repository named {answer} already ({taken[answer]}). Choose '
-                f'another name, or run `territory bind {answer}` to use that one.')
+                f'another name, or run `sourcefish bind {answer}` to use that one.')
         return answer
     name = value(args.name, 'Repository name', default_name(repo_root, origin), check_name)
 
@@ -113,7 +113,7 @@ def init(args, cwd):
     repo_id = create_repo(token, spec)
     print(f'Registered {name}.')
     write_binding(repo_root, {'id': repo_id, 'name': name, 'lang': lang})
-    print('Run `territory index` to index the code.')
+    print('Run `sourcefish index` to index the code.')
 
 
 def bind(args, cwd):
@@ -127,7 +127,7 @@ def bind(args, cwd):
         if not matches:
             raise SystemExit(
                 f'You have no repository named {args.name} on SourceFish. '
-                '`territory bind` without a name lists yours.')
+                '`sourcefish bind` without a name lists yours.')
         if len(matches) > 1:
             raise SystemExit(
                 f'Several of your repositories are named {args.name}. Bind one by its id:\n'
@@ -137,7 +137,7 @@ def bind(args, cwd):
         if not repos:
             raise SystemExit(
                 'You have no repositories on SourceFish yet: '
-                '`territory init` registers this one.')
+                '`sourcefish init` registers this one.')
         print('Your repositories on SourceFish:')
         for i, r in enumerate(repos, 1):
             print(f'{i:4}. {describe(r)}')
@@ -149,7 +149,7 @@ def bind(args, cwd):
         repo = ask('Repository to bind this checkout to', None, pick)
 
     write_binding(repo_root, repo)
-    print('Run `territory index` to index the code.')
+    print('Run `sourcefish index` to index the code.')
 
 
 def describe(repo):
@@ -190,7 +190,7 @@ def status(args, cwd):
 
     repo = info['repository']
     print('Repository:', f"{repo['name']} ({repo['id']}) [{repo.get('lang') or '?'}]" if repo
-          else 'none: this checkout is not bound to a Territory repository')
+          else 'none: this checkout is not bound to a SourceFish repository')
     print('Root directory:', info['root'])
     changes = info['uncommitted_changes']
     print('Branch:', f"{info['branch']} at {(info['commit'] or 'no commit')[:12]}"
@@ -248,9 +248,9 @@ def checkout_status(cwd) -> dict:
     steps = []
     if binding is None:
         steps.append(
-            'Register this repository with `territory init` (it asks for the root directory, '
+            'Register this repository with `sourcefish init` (it asks for the root directory, '
             'name, language and visibility; with --yes and --name, --lang, --public or '
-            '--private it asks nothing), or bind it to one you have: `territory bind NAME`.')
+            '--private it asks nothing), or bind it to one you have: `sourcefish bind NAME`.')
     else:
         try:
             token = creds.token() if creds else None
@@ -263,7 +263,7 @@ def checkout_status(cwd) -> dict:
             info['repository_missing'] = True
             steps.append(
                 f"The bound repository {binding['id']} is gone, or not visible to you: bind "
-                'another with `territory bind`, or register one with `territory init`.')
+                'another with `sourcefish bind`, or register one with `sourcefish init`.')
         elif builds:
             latest = builds[0]
             info['indexed'] = indexed = {
@@ -273,17 +273,17 @@ def checkout_status(cwd) -> dict:
                 'commits_behind': commits_behind(root, latest.get('commit')),
             }
             if indexed['commit'] != commit:
-                steps.append('The current commit is not indexed: `territory index` sends it.')
+                steps.append('The current commit is not indexed: `sourcefish index` sends it.')
         else:
             steps.append(
-                f"Nothing of branch {info['branch']} is indexed: `territory index` sends it. "
+                f"Nothing of branch {info['branch']} is indexed: `sourcefish index` sends it. "
                 'If you have just done that, indexing takes a few minutes.')
     if info.get('compilation_databases') == []:
         steps.append(
             'C and C++ need a compile_commands.json somewhere in the repository: generate one, '
             'e.g. with CMake (-DCMAKE_EXPORT_COMPILE_COMMANDS=ON) or `bear -- make`.')
     if creds is None:
-        steps.append('Sign in: `territory login` (init, bind and index need it, and it shows private repositories).')
+        steps.append('Sign in: `sourcefish login` (init, bind and index need it, and it shows private repositories).')
     info['next_steps'] = steps
     return info
 

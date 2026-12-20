@@ -2,10 +2,10 @@ from pathlib import Path
 from shutil import which
 import json
 
-from territory.c import (
+from sourcefish.c import (
     collect_details, find_compile_commands, merge_compile_commands, read_compile_commands,
     remove_arg, parse_vee)
-from territory_testlib import init_repo
+from sourcefish_testlib import init_repo
 
 
 def test_collect_details(tmp_path):

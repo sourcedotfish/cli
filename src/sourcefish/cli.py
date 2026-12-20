@@ -1,5 +1,5 @@
 from . import __version__
-VERSION_STRING = f'territory CLI {__version__}'
+VERSION_STRING = f'sourcefish CLI {__version__}'
 
 
 from argparse import ArgumentParser
@@ -39,7 +39,7 @@ def main(argv=None):
 
 
 # the files the repository has, for the indexer
-FILE_LISTING_PATH = Path('.territory', 'file_listing')
+FILE_LISTING_PATH = Path('.sourcefish', 'file_listing')
 
 
 @dataclass
@@ -67,8 +67,8 @@ def index(args, cwd):
         binding = read_binding(repo_root)
         if binding is None:
             raise SystemExit(
-                'This checkout is not bound to a SourceFish repository. Run `territory init` '
-                'to register it, `territory bind` to use one you have, or pass --repo-id.')
+                'This checkout is not bound to a SourceFish repository. Run `sourcefish init` '
+                'to register it, `sourcefish bind` to use one you have, or pass --repo-id.')
         repo_id = binding['id']
         lang_name = lang_name or binding.get('lang')
         print(f'repository: {binding.get("name")} ({repo_id})')
@@ -109,7 +109,7 @@ def index(args, cwd):
             tarball_in = repo_root
         else:
             tarball_in = td
-        tarball_path = Path(tarball_in, 'territory_upload.tar.gz')
+        tarball_path = Path(tarball_in, 'sourcefish_upload.tar.gz')
         added = set()
         with tarfile.open(tarball_path, 'w:gz') as output:
             output.add(listing, arcname=repo_root / FILE_LISTING_PATH)
@@ -205,7 +205,7 @@ sp = subparsers.add_parser(
     help='register this repository on SourceFish',
     description=
         'Register the git repository you are in as a new SourceFish '
-        'repository, and bind this checkout to it: `territory index` then '
+        'repository, and bind this checkout to it: `sourcefish index` then '
         'indexes the code into it. Asks you to confirm its details first.')
 sp.set_defaults(func=init)
 sp.add_argument(
@@ -233,7 +233,7 @@ sp = subparsers.add_parser(
     help='index this checkout into one of your SourceFish repositories',
     description=
         'Bind this checkout to a SourceFish repository you have: '
-        '`territory index` then indexes the code into it.')
+        '`sourcefish index` then indexes the code into it.')
 sp.set_defaults(func=bind)
 sp.add_argument(
     'name',
@@ -252,8 +252,8 @@ sp = index_parser = subparsers.add_parser(
     help='send the code for indexing',
     description=
         'Package the code of this checkout and send it for indexing into the '
-        'SourceFish repository it is bound to (see `territory init` and '
-        '`territory bind`).')
+        'SourceFish repository it is bound to (see `sourcefish init` and '
+        '`sourcefish bind`).')
 sp.set_defaults(func=index)
 sp.add_argument(
     '-l', '--lang',
@@ -275,7 +275,7 @@ repo_or_tarball.add_argument(
 repo_or_tarball.add_argument(
     '--tarball-only',
     action='store_true',
-    help='do not upload, create territory_upload.tar.gz output only')
+    help='do not upload, create sourcefish_upload.tar.gz output only')
 sp.add_argument(
     '--pr',
     metavar='PR-NAME',
@@ -289,7 +289,7 @@ sp.add_argument(
 
 sp = subparsers.add_parser(
     'status',
-    help='what Territory has of this checkout, and what to do next',
+    help='what SourceFish has of this checkout, and what to do next',
     description=
         'Show the repository this checkout is bound to, whether its current '
         'commit is indexed, what the checkout holds to index, and the next '
@@ -299,7 +299,7 @@ sp.add_argument('--json', action='store_true', help='print it as JSON')
 
 sp = subparsers.add_parser(
     'login',
-    help='sign in to Territory',
+    help='sign in to SourceFish',
     description=
         'Sign in through the web app in your browser. The sign-in is kept on '
         'this computer and renewed while you use it. If you are signed in '
@@ -318,9 +318,9 @@ sp.set_defaults(func=sign_out)
 
 sp = subparsers.add_parser(
     'mcp-headers',
-    help='headers for the Territory MCP service (Claude Code runs this)',
+    help='headers for the SourceFish MCP service (Claude Code runs this)',
     description=
-        'Print, as JSON, the HTTP headers Claude Code sends to the Territory '
+        'Print, as JSON, the HTTP headers Claude Code sends to the SourceFish '
         'MCP service: the repository of the checkout it runs in. Claude Code '
         'signs in to the service itself. setup-claude registers this command.')
 sp.set_defaults(func=mcp_headers)
@@ -329,16 +329,16 @@ sp.add_argument('--app', help=argparse.SUPPRESS)
 
 sp = subparsers.add_parser(
     'setup-claude',
-    help='let Claude Code use Territory',
+    help='let Claude Code use SourceFish',
     description=
-        'Register the Territory MCP service with Claude Code, so that it can '
+        'Register the SourceFish MCP service with Claude Code, so that it can '
         'navigate the code graph and read and draw your code maps. Run it in '
         'the checkout of the repository you work on.')
 sp.set_defaults(func=setup_claude)
 sp.add_argument(
     '--url',
     help=
-        'address of the MCP service (default: $TERRITORY_MCP_URL, or '
+        'address of the MCP service (default: $SOURCEFISH_MCP_URL, or '
         f'{DEFAULT_URL})')
 sp.add_argument(
     '--scope',
@@ -351,8 +351,8 @@ sp.add_argument(
 sp.add_argument(
     '--repo-id',
     help=
-        'the Territory repository to work on. By default the registration '
-        'carries the repository this checkout is bound to (see `territory '
+        'the SourceFish repository to work on. By default the registration '
+        'carries the repository this checkout is bound to (see `sourcefish '
         'init`), or else the URL of its origin remote and the service finds '
         'the repository indexed from it; with --scope user it carries nothing '
         'and Claude picks the repository')

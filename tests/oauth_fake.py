@@ -1,4 +1,4 @@
-'''A stand-in for Territory's OAuth authorization server, and for the browser on it.'''
+'''A stand-in for SourceFish's OAuth authorization server, and for the browser on it.'''
 from threading import Thread
 from urllib.parse import parse_qs, urlencode, urlparse
 import base64
@@ -46,7 +46,7 @@ class AuthServer:
         @app.route('/oauth/token', methods=['POST'])
         def oauth_token():
             form = request.form
-            assert form['client_id'] == 'territory-cli'
+            assert form['client_id'] == 'sourcefish-cli'
             if form['grant_type'] == 'authorization_code':
                 if self.challenges.pop(form['code'], None) != s256(form['code_verifier']):
                     return {'error': 'invalid_grant'}, 400

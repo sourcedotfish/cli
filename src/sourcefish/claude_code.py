@@ -1,9 +1,9 @@
-'''Connecting Claude Code to Territory.
+'''Connecting Claude Code to SourceFish.
 
-Claude Code reaches Territory through an MCP service. `territory setup-claude`
+Claude Code reaches SourceFish through an MCP service. `sourcefish setup-claude`
 checks that the service answers and registers its URL with `claude mcp
 add-json`, together with a command Claude Code runs whenever it connects:
-`territory mcp-headers`, which prints the repository of the checkout Claude
+`sourcefish mcp-headers`, which prints the repository of the checkout Claude
 Code runs in. Claude Code signs in to the service itself, with OAuth; this
 starts that sign-in.
 '''
@@ -22,18 +22,18 @@ from .binding import find_binding
 from .git import get_origin
 
 
-SERVER_NAME = 'territory'
-SERVICE_NAME = 'territory-mcp'
+SERVER_NAME = 'sourcefish'
+SERVICE_NAME = 'sourcefish-mcp'
 
 # A placeholder until the service is hosted: nothing answers there yet.
-# --url or TERRITORY_MCP_URL point at a running one.
+# --url or SOURCEFISH_MCP_URL point at a running one.
 DEFAULT_URL = 'https://mcp.source.fish/mcp'
 
 # Tells the service which repository a request is about: an id, or the URL of
 # the git remote it was indexed from.
-REPO_HEADER = 'X-Territory-Repo'
+REPO_HEADER = 'X-SourceFish-Repo'
 # How to run this CLI, for the service to tell the agent.
-CLI_HEADER = 'X-Territory-CLI'
+CLI_HEADER = 'X-SourceFish-CLI'
 
 WHERE = {
     'local': 'in this directory',
@@ -43,12 +43,12 @@ WHERE = {
 
 
 def setup_claude(args, cwd):
-    url = args.url or os.environ.get('TERRITORY_MCP_URL') or DEFAULT_URL
+    url = args.url or os.environ.get('SOURCEFISH_MCP_URL') or DEFAULT_URL
     about = check_service(url)
     print(f'MCP service: {url} ({about["name"]} {about.get("version", "")})')
 
-    # TERRITORY_CLI: how to run the CLI instead, such as a development checkout's
-    cli = os.environ.get('TERRITORY_CLI') or default_cli()
+    # SOURCEFISH_CLI: how to run the CLI instead, such as a development checkout's
+    cli = os.environ.get('SOURCEFISH_CLI') or default_cli()
     helper = f'{cli} mcp-headers'
     if args.repo_id:
         helper += f' --repo {shlex.quote(args.repo_id)}'
@@ -81,21 +81,21 @@ def setup_claude(args, cwd):
 
     sign_in_claude(claude, cwd)
     print()
-    print(f'Claude Code can now use Territory {WHERE[args.scope]}.')
+    print(f'Claude Code can now use SourceFish {WHERE[args.scope]}.')
     repo = headers.get(REPO_HEADER)
     if args.scope == 'user' and not args.repo_id:
         print('No repository is set for it: Claude finds the one of the checkout it works in.')
     elif repo:
         print(f'It works on the indexed repository that matches {repo}.')
     else:
-        print('This checkout is not in Territory yet: Claude can register and index it with')
+        print('This checkout is not in SourceFish yet: Claude can register and index it with')
         print(f'`{cli}`, or run `{cli} init` yourself.')
     print('Start `claude` and ask about the code; `/mcp` shows the connection.')
 
 
 def sign_in_claude(claude, cwd):
     '''Have Claude Code sign in to the service, in the browser, if there is someone to.'''
-    later = ('Sign Claude Code in to Territory: in Claude Code, `/mcp`, select '
+    later = ('Sign Claude Code in to SourceFish: in Claude Code, `/mcp`, select '
              f'{SERVER_NAME} and choose Authenticate, or run `claude mcp login {SERVER_NAME}`.')
     if not sys.stdin.isatty():
         print(later)
@@ -108,8 +108,8 @@ def sign_in_claude(claude, cwd):
 def default_cli() -> str:
     '''How Claude Code is to run this CLI: through uvx, which fetches it, or as installed here.'''
     if which('uvx'):
-        return 'uvx territory'
-    return shlex.join([sys.executable, '-m', 'territory'])
+        return 'uvx sourcefish'
+    return shlex.join([sys.executable, '-m', 'sourcefish'])
 
 
 def try_helper(helper: str, cwd) -> dict:
@@ -138,7 +138,7 @@ def mcp_headers(args, cwd):
 
 
 def check_service(url):
-    '''Make sure a Territory MCP service answers at `url`; return what it says about itself.
+    '''Make sure a SourceFish MCP service answers at `url`; return what it says about itself.
 
     A registration that points at nothing only shows up in Claude Code as
     "failed to connect", so find out now.
@@ -146,20 +146,20 @@ def check_service(url):
     about_url = urljoin(url, '.')   # the service describes itself next to its MCP endpoint
     try:
         response = requests.get(
-            about_url, timeout=10, headers={'User-Agent': f'territory/{__version__}'})
+            about_url, timeout=10, headers={'User-Agent': f'sourcefish/{__version__}'})
     except requests.ConnectionError:
         raise SystemExit(
             f'Nothing answers at {url}.\n'
-            'If the Territory MCP service is at another address, pass it '
-            'with --url or set TERRITORY_MCP_URL.')
+            'If the SourceFish MCP service is at another address, pass it '
+            'with --url or set SOURCEFISH_MCP_URL.')
     except requests.RequestException as e:
-        raise SystemExit(f'Could not reach the Territory MCP service at {url}: {e}')
+        raise SystemExit(f'Could not reach the SourceFish MCP service at {url}: {e}')
     try:
         about = response.json()
     except ValueError:
         about = None
     if not isinstance(about, dict) or about.get('name') != SERVICE_NAME:
-        raise SystemExit(f'What answers at {about_url} is not a Territory MCP service.')
+        raise SystemExit(f'What answers at {about_url} is not a SourceFish MCP service.')
     return about
 
 

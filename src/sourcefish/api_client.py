@@ -35,7 +35,7 @@ def _request(method, path, token, **kwargs):
         _uploader_api_url() + path,
         headers={
             'Authorization': f'Bearer {token}',
-            'User-Agent': f'territory/{__version__}',
+            'User-Agent': f'sourcefish/{__version__}',
         },
         **kwargs)
     if not response.ok:
@@ -47,7 +47,7 @@ def _request(method, path, token, **kwargs):
                         f'allow this. Make one that does in the web app ({app_url()}/apps-and-tokens), '
                         'or leave the option out to use your sign-in.')
         elif 'scope' in message or 'access token' in message:
-            message += '\nRun `territory login --force` to sign in again.'
+            message += '\nRun `sourcefish login --force` to sign in again.'
         elif 'display name' in message:
             message += f' in the web app ({app_url()}), then run this again.'
         exit(message)
@@ -72,7 +72,7 @@ def download_resource(token, resource, destination):
         uploader_api_url + '/build-resource/' + resource,
         headers={
             'Authorization': f'Bearer {token}',
-            'User-Agent': f'territory/{__version__}',
+            'User-Agent': f'sourcefish/{__version__}',
         })
     response.raise_for_status()
     destination.write_bytes(response.content)
@@ -84,7 +84,7 @@ def _uploader_api_url():
 
 def api_get(path: str, token: str | None = None):
     '''GET from the maps API, signed in or not; None where there is nothing to see.'''
-    headers = {'User-Agent': f'territory/{__version__}'}
+    headers = {'User-Agent': f'sourcefish/{__version__}'}
     if token:
         headers['Authorization'] = f'Bearer {token}'
     response = requests.get(_uploader_api_url() + path, headers=headers, timeout=15)

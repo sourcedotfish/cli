@@ -1,3 +1,3 @@
-module example.territory.dev/repos/go
+module example.source.fish/repos/go
 
 go 1.22.5

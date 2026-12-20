@@ -9,9 +9,9 @@ import sys
 
 import pytest
 
-import territory
-from territory import claude_code
-from territory.cli import main
+import sourcefish
+from sourcefish import claude_code
+from sourcefish.cli import main
 
 
 # Stands in for Claude Code's CLI: records how it was called, and like the
@@ -27,15 +27,15 @@ with (state / 'claude-calls').open('a') as log:
 registered = state / 'registered'
 if sys.argv[1:3] == ['mcp', 'add-json']:
     if registered.exists():
-        print('MCP server territory already exists in local config')
+        print('MCP server sourcefish already exists in local config')
         sys.exit(1)
     registered.touch()
-    print('Added HTTP MCP server territory')
+    print('Added HTTP MCP server sourcefish')
 elif sys.argv[1:3] == ['mcp', 'remove']:
     registered.unlink(missing_ok=True)
 '''
 
-ABOUT = {'name': 'territory-mcp', 'version': '9.9.9', 'sign_in': 'bearer'}
+ABOUT = {'name': 'sourcefish-mcp', 'version': '9.9.9', 'sign_in': 'bearer'}
 
 
 def fake_token(**claims) -> str:
@@ -56,7 +56,7 @@ class Setup:
         self.project = root / 'project'
         self.project.mkdir()
         # how the registration runs the CLI: this one
-        self.cli = f'{sys.executable} -m territory'
+        self.cli = f'{sys.executable} -m sourcefish'
         claude = root / 'bin' / 'claude'
         claude.parent.mkdir()
         claude.write_text(f'#!{sys.executable}\n{FAKE_CLAUDE}')
@@ -109,11 +109,11 @@ def setup(tmp_path, monkeypatch):
     # The stand-in `claude` comes first on PATH; the service is found through
     # the environment, as a deployment other than the default would be.
     monkeypatch.setenv('PATH', f"{setup.root / 'bin'}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv('TERRITORY_MCP_URL', setup.url)
-    monkeypatch.setenv('TERRITORY_CLI', setup.cli)
+    monkeypatch.setenv('SOURCEFISH_MCP_URL', setup.url)
+    monkeypatch.setenv('SOURCEFISH_CLI', setup.cli)
     # the command Claude Code runs imports this package, from where the tests do
-    monkeypatch.setenv('PYTHONPATH', str(Path(territory.__file__).parents[1]))
-    monkeypatch.delenv('TERRITORY_APP_URL', raising=False)
+    monkeypatch.setenv('PYTHONPATH', str(Path(sourcefish.__file__).parents[1]))
+    monkeypatch.delenv('SOURCEFISH_APP_URL', raising=False)
     yield setup
     service.shutdown()
     service.server_close()
@@ -129,23 +129,23 @@ def test_registers_the_service_with_the_command_for_headers(setup, capsys):
     assert setup.added == [('local', {
         'type': 'http',
         'url': setup.url,
-        'headers': {'X-Territory-CLI': setup.cli},
+        'headers': {'X-SourceFish-CLI': setup.cli},
         'headersHelper': f'{setup.cli} mcp-headers',
     })]
     assert setup.claude_calls[0]['cwd'] == str(setup.project.resolve())
     out = capsys.readouterr().out
-    assert f'MCP service: {setup.url} (territory-mcp 9.9.9)' in out
+    assert f'MCP service: {setup.url} (sourcefish-mcp 9.9.9)' in out
     # without a terminal there is nobody to sign in now
-    assert '`claude mcp login territory`' in out
-    assert 'Claude Code can now use Territory in this directory.' in out
+    assert '`claude mcp login sourcefish`' in out
+    assert 'Claude Code can now use SourceFish in this directory.' in out
     assert 'matches git@github.com:example/project.git' in out
 
     # no Authorization: Claude Code signs in to the service itself
-    assert setup.headers() == {'X-Territory-Repo': 'git@github.com:example/project.git'}
+    assert setup.headers() == {'X-SourceFish-Repo': 'git@github.com:example/project.git'}
 
 
 def test_url_option_wins_over_the_environment(setup, monkeypatch):
-    monkeypatch.setenv('TERRITORY_MCP_URL', 'http://127.0.0.1:9/mcp')
+    monkeypatch.setenv('SOURCEFISH_MCP_URL', 'http://127.0.0.1:9/mcp')
 
     setup.run('--url', setup.url)
 
@@ -153,7 +153,7 @@ def test_url_option_wins_over_the_environment(setup, monkeypatch):
 
 
 def test_default_url_is_the_hosted_service(setup, monkeypatch):
-    monkeypatch.delenv('TERRITORY_MCP_URL')
+    monkeypatch.delenv('SOURCEFISH_MCP_URL')
     asked = []
     monkeypatch.setattr(claude_code, 'check_service', lambda url: asked.append(url) or dict(ABOUT))
 
@@ -164,7 +164,7 @@ def test_default_url_is_the_hosted_service(setup, monkeypatch):
 
 
 def test_the_cli_runs_through_uvx_by_default(setup, monkeypatch):
-    monkeypatch.delenv('TERRITORY_CLI')
+    monkeypatch.delenv('SOURCEFISH_CLI')
     monkeypatch.setattr(claude_code, 'try_helper', lambda helper, cwd: {})
     real_which = claude_code.which
     monkeypatch.setattr(claude_code, 'which', lambda name: '/bin/uvx' if name == 'uvx' else real_which(name))
@@ -172,8 +172,8 @@ def test_the_cli_runs_through_uvx_by_default(setup, monkeypatch):
     setup.run()
 
     config = setup.added[0][1]
-    assert config['headers'] == {'X-Territory-CLI': 'uvx territory'}
-    assert config['headersHelper'] == 'uvx territory mcp-headers'
+    assert config['headers'] == {'X-SourceFish-CLI': 'uvx sourcefish'}
+    assert config['headersHelper'] == 'uvx sourcefish mcp-headers'
 
 
 def test_claude_code_signs_in_from_a_terminal(setup, monkeypatch):
@@ -182,7 +182,7 @@ def test_claude_code_signs_in_from_a_terminal(setup, monkeypatch):
     setup.run()
 
     login, = [c for c in setup.claude_calls if c['argv'][:2] == ['mcp', 'login']]
-    assert login['argv'] == ['mcp', 'login', 'territory']
+    assert login['argv'] == ['mcp', 'login', 'sourcefish']
     assert login['cwd'] == str(setup.project.resolve())
 
 
@@ -192,7 +192,7 @@ def test_credentials_in_the_remote_url_are_not_sent(setup):
 
     setup.run()
 
-    assert setup.headers()['X-Territory-Repo'] == 'https://github.com/example/project.git'
+    assert setup.headers()['X-SourceFish-Repo'] == 'https://github.com/example/project.git'
     assert 's3cret' not in json.dumps(setup.claude_calls)
 
 
@@ -207,8 +207,8 @@ def test_without_credentials():
 
 def test_no_repository_outside_a_checkout_or_for_all_projects(setup, capsys):
     setup.run()                                 # the project directory is not a git repository
-    assert 'X-Territory-Repo' not in setup.headers()
-    assert 'not in Territory yet' in capsys.readouterr().out
+    assert 'X-SourceFish-Repo' not in setup.headers()
+    assert 'not in SourceFish yet' in capsys.readouterr().out
 
     setup.git('init', '-q')
     setup.git('remote', 'add', 'origin', 'git@github.com:example/project.git')
@@ -224,20 +224,20 @@ def test_repo_id_goes_to_the_command(setup):
     setup.run('--repo-id', 'my-repo', '--scope', 'user')
 
     assert setup.added[0][1]['headersHelper'] == f'{setup.cli} mcp-headers --repo my-repo'
-    assert setup.headers('--repo', 'my-repo')['X-Territory-Repo'] == 'my-repo'
+    assert setup.headers('--repo', 'my-repo')['X-SourceFish-Repo'] == 'my-repo'
 
 
 def test_bound_repository_is_sent_instead_of_the_origin(setup):
     setup.git('init', '-q')
     setup.git('remote', 'add', 'origin', 'git@github.com:example/project.git')
-    (setup.project / '.territory').mkdir()
-    (setup.project / '.territory/repo.json').write_text('{"id": "bound-id", "name": "project"}')
+    (setup.project / '.sourcefish').mkdir()
+    (setup.project / '.sourcefish/repo.json').write_text('{"id": "bound-id", "name": "project"}')
     (setup.project / 'sub').mkdir()
 
-    assert setup.headers()['X-Territory-Repo'] == 'bound-id'
+    assert setup.headers()['X-SourceFish-Repo'] == 'bound-id'
     # Claude Code started in a subdirectory
     out = check_output(f'{setup.cli} mcp-headers', shell=True, cwd=setup.project / 'sub', text=True)
-    assert json.loads(out)['X-Territory-Repo'] == 'bound-id'
+    assert json.loads(out)['X-SourceFish-Repo'] == 'bound-id'
 
 
 def test_existing_registration_is_kept_unless_replace_is_given(setup):
@@ -254,7 +254,7 @@ def test_existing_registration_is_kept_unless_replace_is_given(setup):
         ['mcp', 'remove'],
         ['mcp', 'add-json'],
     ]
-    assert setup.claude_calls[2]['argv'] == ['mcp', 'remove', '--scope', 'local', 'territory']
+    assert setup.claude_calls[2]['argv'] == ['mcp', 'remove', '--scope', 'local', 'sourcefish']
 
 
 def test_nothing_is_registered_when_the_service_does_not_answer(setup):
@@ -275,12 +275,12 @@ def test_nothing_is_registered_when_something_else_answers(setup, about):
     with pytest.raises(SystemExit) as exit:
         setup.run()
 
-    assert 'is not a Territory MCP service' in str(exit.value)
+    assert 'is not a SourceFish MCP service' in str(exit.value)
     assert setup.claude_calls == []
 
 
 def test_nothing_is_registered_when_the_command_fails(setup, monkeypatch):
-    monkeypatch.setenv('TERRITORY_CLI', 'false')
+    monkeypatch.setenv('SOURCEFISH_CLI', 'false')
 
     with pytest.raises(SystemExit) as exit:
         setup.run()
@@ -298,9 +298,9 @@ def test_claude_not_installed(setup, monkeypatch):
 
     message = str(exit.value)
     assert 'claude.com/claude-code' in message
-    assert json.loads(message[message.index('{'):]) == {'mcpServers': {'territory': {
+    assert json.loads(message[message.index('{'):]) == {'mcpServers': {'sourcefish': {
         'type': 'http',
         'url': setup.url,
-        'headers': {'X-Territory-CLI': setup.cli},
+        'headers': {'X-SourceFish-CLI': setup.cli},
         'headersHelper': f'{setup.cli} mcp-headers --repo my-repo',
     }}}

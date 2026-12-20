@@ -6,8 +6,8 @@ import time
 from flask import Flask
 import pytest
 
-from territory import signin
-from territory.signin import Credentials, SignInRejected, config_file, login
+from sourcefish import signin
+from sourcefish.signin import Credentials, SignInRejected, config_file, login
 
 from oauth_fake import ACCESS_TOKEN, AuthServer
 
@@ -21,8 +21,8 @@ def auth_server(monkeypatch, tmp_path):
     http = make_server('127.0.0.1', 0, app)
     Thread(target=http.serve_forever, daemon=True).start()
     server.location = f'http://127.0.0.1:{http.server_port}'
-    monkeypatch.setenv('TERRITORY_UPLOAD_API', server.location)
-    monkeypatch.setenv('TERRITORY_CLI_CREDENTIALS', str(tmp_path / 'credentials.json'))
+    monkeypatch.setenv('SOURCEFISH_UPLOAD_API', server.location)
+    monkeypatch.setenv('SOURCEFISH_CLI_CREDENTIALS', str(tmp_path / 'credentials.json'))
     yield server
     http.shutdown()
 
@@ -40,7 +40,7 @@ def test_login_keeps_the_tokens_privately(tmp_path, monkeypatch, auth_server):
     assert saved['refresh_token'] == 'refresh-1'
     assert saved['issuer'] == auth_server.issuer
     asked, = auth_server.authorize_requests
-    assert asked['client_id'] == 'territory-cli'
+    assert asked['client_id'] == 'sourcefish-cli'
     assert asked['scope'] == 'repos code:upload code:read offline_access'
     assert asked['resource'] == auth_server.location
     assert asked['redirect_uri'].startswith('http://127.0.0.1:')

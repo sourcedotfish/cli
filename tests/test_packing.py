@@ -1,7 +1,7 @@
 from pathlib import Path
 import tarfile
 
-from territory.files import add_path_to_archive
+from sourcefish.files import add_path_to_archive
 
 
 def test_symlink_directories_in_path(tmp_path):
@@ -14,7 +14,7 @@ def test_symlink_directories_in_path(tmp_path):
     g = f / 'G'
     g.write_text('g')
 
-    tp = tmp_path / 'territory_upload.tar.gz'
+    tp = tmp_path / 'sourcefish_upload.tar.gz'
     added = set()
     with tarfile.open(tp, 'w:gz') as tar:
         add_path_to_archive(added, tar, Path(tmp_path, 'd/e/G'))
@@ -40,7 +40,7 @@ def test_symlinked_file(tmp_path):
     l = tmp_path / 'l'
     l.symlink_to('f')
 
-    tp = tmp_path / 'territory_upload.tar.gz'
+    tp = tmp_path / 'sourcefish_upload.tar.gz'
     added = set()
     with tarfile.open(tp, 'w:gz') as tar:
         add_path_to_archive(added, tar, Path(tmp_path, 'l'))
@@ -72,7 +72,7 @@ def test_dir_paths_with_dotdot(tmp_path):
     # out.mkdir()
     out.joinpath('d/e').mkdir(parents=True)
 
-    tp = tmp_path / 'territory_upload.tar.gz'
+    tp = tmp_path / 'sourcefish_upload.tar.gz'
     added = set()
     with tarfile.open(tp, 'w:gz') as tar:
         add_path_to_archive(added, tar, Path(tmp_path, 'd/e/g/../h/f'))
@@ -98,7 +98,7 @@ def test_many_dotdots(tmp_path):
 
     out = tmp_path / 'out'
 
-    tp = tmp_path / 'territory_upload.tar.gz'
+    tp = tmp_path / 'sourcefish_upload.tar.gz'
     added = set()
     with tarfile.open(tp, 'w:gz') as tar:
         add_path_to_archive(added, tar, f1)

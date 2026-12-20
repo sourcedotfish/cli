@@ -13,7 +13,7 @@ class Lang:
         self._run_go_scanner(package.repo_root, self.uim_dir, package.index_system)
 
     def add_to_tar_file(self, package, output):
-        output.add(self.uim_dir, arcname=package.repo_root / '.territory/uim')
+        output.add(self.uim_dir, arcname=package.repo_root / '.sourcefish/uim')
 
     def add_to_meta(self, meta):
         meta['lang'] = 'go'
