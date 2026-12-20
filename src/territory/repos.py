@@ -253,13 +253,13 @@ def checkout_status(cwd) -> dict:
             '--private it asks nothing), or bind it to one you have: `territory bind NAME`.')
     else:
         try:
-            id_token = creds.token() if creds else None
+            token = creds.token() if creds else None
         except (SignInRejected, requests.RequestException):
-            id_token = None
+            token = None
         builds = api_get(
             f"/repos/{quote(binding['id'], safe='')}/branches/{quote(info['branch'], safe='')}/builds",
-            id_token)
-        if builds is None and api_get(f"/repos/{quote(binding['id'], safe='')}", id_token) is None:
+            token)
+        if builds is None and api_get(f"/repos/{quote(binding['id'], safe='')}", token) is None:
             info['repository_missing'] = True
             steps.append(
                 f"The bound repository {binding['id']} is gone, or not visible to you: bind "
@@ -283,7 +283,7 @@ def checkout_status(cwd) -> dict:
             'C and C++ need a compile_commands.json somewhere in the repository: generate one, '
             'e.g. with CMake (-DCMAKE_EXPORT_COMPILE_COMMANDS=ON) or `bear -- make`.')
     if creds is None:
-        steps.append('Sign in for your private repositories and maps: `territory login`.')
+        steps.append('Sign in: `territory login` (init, bind and index need it, and it shows private repositories).')
     info['next_steps'] = steps
     return info
 

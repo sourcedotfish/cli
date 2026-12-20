@@ -14,7 +14,7 @@ import tarfile
 import requests
 import tqdm
 
-from .api_client import auth, create_build_request, default_upload_token_path
+from .api_client import auth, create_build_request, legacy_upload_token_path
 from .binding import find_root, read_binding
 from .claude_code import DEFAULT_URL, mcp_headers, setup_claude
 from .git import list_repo_files, get_sha, get_commit_message, get_branch
@@ -157,29 +157,28 @@ def index(args, cwd):
 
 
 def sign_in(args, cwd):
-    '''Sign in unless signed in already, and make an upload token if there is none.'''
-    if args.force:
-        auth(args.upload_token_path, force_acquire=True)
-        return
+    '''Sign in unless signed in already; with --force, sign in again.'''
     app = app_url()
     creds = signed_in(app)
-    if creds is not None:
+    if creds is not None and not args.force:
         try:
             creds.token()
             print('Signed in as', creds.user_name)
+            return
         except SignInRejected:
-            creds = None
-    if creds is None:
-        login(app)
-    auth(args.upload_token_path)
+            pass
+    login(app)
+    if creds is not None and args.force:
+        creds.revoke()
 
 
 def sign_out(args, cwd):
-    '''Forget the sign-in and the upload token kept on this computer.'''
+    '''End the sign-in kept on this computer, and remove what older versions kept.'''
     app = app_url()
     creds = signed_in(app)
-    token_path = args.upload_token_path or default_upload_token_path()
-    removed = [p for p in (credentials_path(app), token_path) if p.is_file()]
+    if creds is not None:
+        creds.revoke()
+    removed = [p for p in (credentials_path(app), legacy_upload_token_path()) if p.is_file()]
     for path in removed:
         path.unlink()
         print(f'removed {path}')
@@ -190,8 +189,8 @@ def sign_out(args, cwd):
 
 
 UPLOAD_TOKEN_HELP = (
-    'file with the upload token to use (default: one made with your sign-in, '
-    'kept with your configuration)')
+    'file with an upload token (made in the web app) to use instead of your '
+    'sign-in, as in CI')
 
 parser = ArgumentParser()
 parser.add_argument('-C', type=Path, help='execute in a directory', metavar='PARSEDIR')
@@ -298,40 +297,28 @@ sp = subparsers.add_parser(
     'login',
     help='sign in to Territory',
     description=
-        'Sign in through the web app in your browser. The sign-in is kept, '
-        'and an upload token is made with it. If you are signed in already, '
-        'it says as whom.')
+        'Sign in through the web app in your browser. The sign-in is kept on '
+        'this computer and renewed while you use it. If you are signed in '
+        'already, it says as whom.')
 sp.set_defaults(func=sign_in)
 sp.add_argument(
     '--force',
     action='store_true',
-    help='sign in again and replace the upload token, for another account '
-        'or after you revoked the token in the web app')
-sp.add_argument(
-    '--upload-token-path',
-    type=Path,
-    help=UPLOAD_TOKEN_HELP)
+    help='sign in again even if signed in, for instance as another account')
 
 sp = subparsers.add_parser(
     'logout',
     help='sign out on this computer',
-    description=
-        'Remove the sign-in and the upload token kept on this computer. The '
-        'token stays valid until you revoke it in the web app.')
+    description='End the sign-in kept on this computer.')
 sp.set_defaults(func=sign_out)
-sp.add_argument(
-    '--upload-token-path',
-    type=Path,
-    help='file with the upload token to remove (default: the one kept with '
-        'your configuration)')
 
 sp = subparsers.add_parser(
     'mcp-headers',
     help='headers for the Territory MCP service (Claude Code runs this)',
     description=
         'Print, as JSON, the HTTP headers Claude Code sends to the Territory '
-        'MCP service: your sign-in, and the repository of the checkout it '
-        'runs in. setup-claude registers this command.')
+        'MCP service: the repository of the checkout it runs in. Claude Code '
+        'signs in to the service itself. setup-claude registers this command.')
 sp.set_defaults(func=mcp_headers)
 sp.add_argument('--repo', help='the repository to name instead of the checkout\'s')
 sp.add_argument('--app', help=argparse.SUPPRESS)

@@ -54,11 +54,9 @@ territory init --yes --name my-repo --lang c --public
 ```
 
 The first time you use the client, it opens the web browser, where you sign in
-and authorize it.  `territory login` does that on its own; `territory login
---force` signs in again, to use another account or to replace an upload token
-you revoked in the web app.  `territory logout` removes your sign-in and the
-upload token from this computer; the token stays valid until you revoke it in
-the web app.
+and authorize it.  `territory login` does that on its own, and says who you
+are signed in as; `territory login --force` signs in again, for instance as
+another account.  `territory logout` ends the sign-in on this computer.
 
 If the repository is registered already, because you added it in the web app
 or ran `territory init` in another checkout, bind this checkout to it instead:
@@ -139,13 +137,14 @@ In the checkout of the repository, run:
 uvx territory setup-claude
 ```
 
-This signs you in, if you are not signed in yet, checks that the service
-answers and registers it with Claude Code under the name `territory` (it runs
-`claude mcp add-json` for you and prints the command).  Whenever Claude Code
-connects, it runs `uvx territory mcp-headers`, which sends the service your
-sign-in and the repository the checkout is bound to, or in a checkout that is
-not bound, the URL of its `origin` remote without any user name or password in
-it.  That is how the service knows who you are and which repository you mean.
+This checks that the service answers and registers it with Claude Code under
+the name `territory` (it runs `claude mcp add-json` for you and prints the
+command).  Then Claude Code signs in to the service: it opens the browser,
+where you authorize it (it runs `claude mcp login territory`).  Whenever Claude
+Code connects, it runs `uvx territory mcp-headers`, which tells the service the
+repository the checkout is bound to, or in a checkout that is not bound, the
+URL of its `origin` remote without any user name or password in it.  That is
+how the service knows which repository you mean.
 
 ## 2. Index the repository
 
@@ -177,8 +176,9 @@ Then ask about the code, for example:
     the indexer."
 *   "Look at my map 'auth flow' and explain the function I have selected."
 
-Your sign-in is kept by the `territory` command, which renews it while you
-work.  To sign in again, run `territory login`, then reconnect the server with
-`/mcp` in Claude Code.
+Claude Code keeps its sign-in to the service and renews it while you work.  To
+sign in again, for instance as another account, use `/mcp` in Claude Code:
+select `territory` and choose Re-authenticate.  The `territory` command has a
+sign-in of its own, for registering and indexing (`territory login`).
 
 To disconnect, run `claude mcp remove territory`.

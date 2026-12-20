@@ -15,8 +15,7 @@ import pytest
 from territory.cli import main
 from territory.signin import Credentials
 from territory_testlib import init_repo
-from test_claude_code import TOKEN
-from test_signin import authorize_in_thread
+from oauth_fake import ACCESS_TOKEN, AuthServer
 
 
 AUTHORIZER_DIR = Path(__file__).parent / 'authorizer'
@@ -91,10 +90,10 @@ BUILD_REQUESTS = {
 
 @pytest.mark.parametrize('lang', ['c', 'go', 'python'])
 def test_upload(mock_authserver, monkeypatch, tmp_path, lang):
-    # the first upload signs in and makes an upload token
+    # the first upload signs in
     monkeypatch.setenv('TERRITORY_APP_URL', mock_authserver.location)
     monkeypatch.setenv('TERRITORY_CLI_CREDENTIALS', str(tmp_path / 'credentials.json'))
-    monkeypatch.setattr('webbrowser.open', authorize_in_thread())
+    monkeypatch.setattr('webbrowser.open', mock_authserver.auth.browser())
     monkeypatch.setenv('TERRITORY_UPLOAD_API', mock_authserver.location)
     repo_path = tmp_path / 'repo'
     init_repo(repo_path, lang=lang)
@@ -104,13 +103,12 @@ def test_upload(mock_authserver, monkeypatch, tmp_path, lang):
     main([
         '-C', str(repo_path),
         'index',
-        '--upload-token-path', str(tmp_path / 'upload_token'),
         '--repo-id', 'test_repo_id',
         '-l', lang
     ])
 
     assert mock_authserver.upload_intent_created is True
-    assert (tmp_path / 'upload_token').read_text() == 'testtoken'
+    assert json.loads((tmp_path / 'credentials.json').read_text())['access_token'] == ACCESS_TOKEN
 
     upload, = mock_authserver.uploaded
     assert len(upload) > 0
@@ -581,44 +579,47 @@ def test_status_of_c_without_a_database(api, tmp_path, capsys):
     assert any('compile_commands.json' in step for step in info['next_steps'])
 
 
-def sign_in_as_ada(tmp_path):
-    Credentials(id_token=TOKEN, refresh_token='refresh-1', api_key='key',
+def sign_in_as_ada(tmp_path, auth):
+    auth.refresh_tokens.add('refresh-0')
+    Credentials(issuer=auth.issuer, access_token=ACCESS_TOKEN, refresh_token='refresh-0',
                 expires_at=time.time() + 3600, path=tmp_path / 'credentials.json').save()
-    (tmp_path / 'upload_token').write_text('oldtoken')
 
 
-def test_login_when_signed_in_keeps_the_sign_in_and_token(api, tmp_path, capsys):
-    sign_in_as_ada(tmp_path)
+def test_login_when_signed_in_says_as_whom(api, tmp_path, capsys):
+    sign_in_as_ada(tmp_path, api.auth)
 
-    main(['login', '--upload-token-path', str(tmp_path / 'upload_token')])
+    main(['login'])
 
     assert 'Signed in as ada@example.com' in capsys.readouterr().out
-    assert (tmp_path / 'upload_token').read_text() == 'oldtoken'
+    assert api.auth.authorize_requests == []
 
 
-def test_login_force_signs_in_again_and_replaces_the_token(api, tmp_path, monkeypatch):
-    sign_in_as_ada(tmp_path)
-    opened = []
-    authorize = authorize_in_thread()
-    monkeypatch.setattr('webbrowser.open', lambda url: opened.append(url) or authorize(url))
+def test_login_force_signs_in_again_and_ends_the_old_sign_in(api, tmp_path, monkeypatch):
+    sign_in_as_ada(tmp_path, api.auth)
+    monkeypatch.setattr('webbrowser.open', api.auth.browser())
 
-    main(['login', '--force', '--upload-token-path', str(tmp_path / 'upload_token')])
+    main(['login', '--force'])
 
-    assert len(opened) == 1
-    assert (tmp_path / 'upload_token').read_text() == 'testtoken'
+    assert len(api.auth.authorize_requests) == 1
+    assert json.loads((tmp_path / 'credentials.json').read_text())['refresh_token'] == 'refresh-1'
+    assert api.auth.revoked == ['refresh-0']
 
 
-def test_logout_removes_the_sign_in_and_token(api, tmp_path, capsys):
-    sign_in_as_ada(tmp_path)
-    token_path = tmp_path / 'upload_token'
+def test_logout_ends_the_sign_in(api, tmp_path, monkeypatch, capsys):
+    sign_in_as_ada(tmp_path, api.auth)
+    # what earlier versions kept: an upload token made with the sign-in
+    legacy = tmp_path / 'legacy_upload_token'
+    legacy.write_text('oldtoken')
+    monkeypatch.setattr('territory.cli.legacy_upload_token_path', lambda: legacy)
 
-    main(['logout', '--upload-token-path', str(token_path)])
+    main(['logout'])
 
     assert 'Signed out ada@example.com' in capsys.readouterr().out
     assert not (tmp_path / 'credentials.json').exists()
-    assert not token_path.exists()
+    assert not legacy.exists()
+    assert api.auth.revoked == ['refresh-0']
 
-    main(['logout', '--upload-token-path', str(token_path)])
+    main(['logout'])
     assert 'Not signed in' in capsys.readouterr().out
 
 
@@ -645,15 +646,21 @@ class ApiMock:
         }
 
 
+# what the mock API takes: an upload token, or the access token of a sign-in
+TOKENS = ('testtoken', ACCESS_TOKEN)
+
+
 @pytest.fixture
 def mock_authserver():
     app = Flask(__name__)
     api = ApiMock()
+    api.auth = AuthServer()
+    api.auth.add_routes(app)
 
     @app.route('/build-request', methods=['POST'])
     def create_upload_intent():
         assert request.authorization.type == 'bearer'
-        assert request.authorization.token == 'testtoken'
+        assert request.authorization.token in TOKENS
 
         assert request.json == api.expected_build_request
 
@@ -676,11 +683,6 @@ def mock_authserver():
         assert request.headers['x-some-header'] == 'foo'
         return 'OK', 201
 
-    @app.route('/upload-tokens', methods=['POST'])
-    def create_upload_token():
-        assert request.authorization.token == TOKEN
-        return {'upload_token': 'testtoken', 'display_name': request.json['display_name']}
-
     @app.route('/repos/<repo_id>', methods=['GET'])
     def get_repo(repo_id):
         if repo_id not in api.builds:
@@ -695,13 +697,13 @@ def mock_authserver():
 
     @app.route('/repos', methods=['GET'])
     def list_repos():
-        assert request.authorization.token == 'testtoken'
+        assert request.authorization.token in TOKENS
         assert request.args.getlist('f') == ['owned']
         return api.repos
 
     @app.route('/repos', methods=['POST'])
     def create_repo():
-        assert request.authorization.token == 'testtoken'
+        assert request.authorization.token in TOKENS
         api.created.append(request.json)
         return {'id': 'new_repo_id', 'message': 'Repository created successfully'}, 201
 
@@ -709,7 +711,7 @@ def mock_authserver():
     thread = Thread(target=server.serve_forever)
     thread.start()
 
-    api.location = f'http://localhost:{server.server_port}'
+    api.location = api.auth.location = f'http://localhost:{server.server_port}'
     yield api
 
     server.shutdown()

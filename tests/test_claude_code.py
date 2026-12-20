@@ -6,7 +6,6 @@ import base64
 import json
 import os
 import sys
-import time
 
 import pytest
 
@@ -45,11 +44,8 @@ def fake_token(**claims) -> str:
     return f"{part({'alg': 'none'})}.{part(claims)}.sig"
 
 
-TOKEN = fake_token(email='ada@example.com', user_id='ada')
-
-
 class Setup:
-    '''A project directory, a stand-in `claude`, a stand-in MCP service and a sign-in.'''
+    '''A project directory, a stand-in `claude` and a stand-in MCP service.'''
 
     def __init__(self, root: Path, service: HTTPServer):
         self.root = root
@@ -59,9 +55,6 @@ class Setup:
         self.asked = []             # paths asked of the service
         self.project = root / 'project'
         self.project.mkdir()
-        self.credentials = root / 'credentials.json'
-        self.credentials.write_text(json.dumps({
-            'id_token': TOKEN, 'refresh_token': 'r', 'api_key': 'k', 'expires_at': time.time() + 3600}))
         # how the registration runs the CLI: this one
         self.cli = f'{sys.executable} -m territory'
         claude = root / 'bin' / 'claude'
@@ -117,7 +110,6 @@ def setup(tmp_path, monkeypatch):
     # the environment, as a deployment other than the default would be.
     monkeypatch.setenv('PATH', f"{setup.root / 'bin'}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv('TERRITORY_MCP_URL', setup.url)
-    monkeypatch.setenv('TERRITORY_CLI_CREDENTIALS', str(setup.credentials))
     monkeypatch.setenv('TERRITORY_CLI', setup.cli)
     # the command Claude Code runs imports this package, from where the tests do
     monkeypatch.setenv('PYTHONPATH', str(Path(territory.__file__).parents[1]))
@@ -144,14 +136,13 @@ def test_registers_the_service_with_the_command_for_headers(setup, capsys):
     assert setup.claude_calls[0]['cwd'] == str(setup.project.resolve())
     out = capsys.readouterr().out
     assert f'MCP service: {setup.url} (territory-mcp 9.9.9)' in out
-    assert 'Signed in as ada@example.com' in out
+    # without a terminal there is nobody to sign in now
+    assert '`claude mcp login territory`' in out
     assert 'Claude Code can now use Territory in this directory.' in out
     assert 'matches git@github.com:example/project.git' in out
 
-    assert setup.headers() == {
-        'Authorization': f'Bearer {TOKEN}',
-        'X-Territory-Repo': 'git@github.com:example/project.git',
-    }
+    # no Authorization: Claude Code signs in to the service itself
+    assert setup.headers() == {'X-Territory-Repo': 'git@github.com:example/project.git'}
 
 
 def test_url_option_wins_over_the_environment(setup, monkeypatch):
@@ -186,13 +177,14 @@ def test_the_cli_runs_through_uvx_by_default(setup, monkeypatch):
     assert config['headersHelper'] == 'uvx territory mcp-headers'
 
 
-def test_a_development_web_app_is_named_to_the_command(setup, monkeypatch):
-    # the command runs where the development environment is not
-    monkeypatch.setenv('TERRITORY_APP_URL', 'http://localhost:13660')
+def test_claude_code_signs_in_from_a_terminal(setup, monkeypatch):
+    monkeypatch.setattr('sys.stdin.isatty', lambda: True)
 
     setup.run()
 
-    assert setup.added[0][1]['headersHelper'] == f'{setup.cli} mcp-headers --app http://localhost:13660'
+    login, = [c for c in setup.claude_calls if c['argv'][:2] == ['mcp', 'login']]
+    assert login['argv'] == ['mcp', 'login', 'territory']
+    assert login['cwd'] == str(setup.project.resolve())
 
 
 def test_credentials_in_the_remote_url_are_not_sent(setup):
@@ -247,11 +239,6 @@ def test_bound_repository_is_sent_instead_of_the_origin(setup):
     # Claude Code started in a subdirectory
     out = check_output(f'{setup.cli} mcp-headers', shell=True, cwd=setup.project / 'sub', text=True)
     assert json.loads(out)['X-Territory-Repo'] == 'bound-id'
-
-
-def test_signed_out_headers_carry_no_token(setup):
-    setup.credentials.unlink()
-    assert 'Authorization' not in setup.headers()
 
 
 def test_existing_registration_is_kept_unless_replace_is_given(setup):

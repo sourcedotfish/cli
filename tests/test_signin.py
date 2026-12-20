@@ -1,52 +1,53 @@
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
-from urllib.parse import parse_qs, urlparse
+from wsgiref.simple_server import make_server
 import json
 import time
 
+from flask import Flask
 import pytest
-import requests
 
 from territory import signin
 from territory.signin import Credentials, SignInRejected, config_file, login
 
-from test_claude_code import fake_token
+from oauth_fake import ACCESS_TOKEN, AuthServer
 
 
-TOKEN = fake_token(email='ada@example.com', user_id='ada')
+@pytest.fixture
+def auth_server(monkeypatch, tmp_path):
+    '''The stand-in authorization server, where the command looks for it.'''
+    app = Flask(__name__)
+    server = AuthServer()
+    server.add_routes(app)
+    http = make_server('127.0.0.1', 0, app)
+    Thread(target=http.serve_forever, daemon=True).start()
+    server.location = f'http://127.0.0.1:{http.server_port}'
+    monkeypatch.setenv('TERRITORY_UPLOAD_API', server.location)
+    monkeypatch.setenv('TERRITORY_CLI_CREDENTIALS', str(tmp_path / 'credentials.json'))
+    yield server
+    http.shutdown()
 
 
-def authorize_in_thread(body=None, path=None):
-    '''Stands in for the browser: the web app POSTs the tokens to the callback.'''
-    def open_browser(url):
-        callback = parse_qs(urlparse(url).query)['callback'][0]
-        target = callback if path is None else callback.rsplit('/', 1)[0] + path
-        payload = body or {'idToken': TOKEN, 'refreshToken': 'refresh-1', 'apiKey': 'key'}
-        Thread(target=lambda: requests.post(target, json=payload, timeout=10), daemon=True).start()
-        return True
-    return open_browser
-
-
-def test_login_keeps_the_tokens_privately(tmp_path, monkeypatch):
-    creds_path = tmp_path / 'credentials.json'
-    monkeypatch.setenv('TERRITORY_CLI_CREDENTIALS', str(creds_path))
-    monkeypatch.setenv('FIREBASE_AUTH_EMULATOR_HOST', '127.0.0.1:9099')
-    monkeypatch.setattr(signin.webbrowser, 'open', authorize_in_thread())
+def test_login_keeps_the_tokens_privately(tmp_path, monkeypatch, auth_server):
+    monkeypatch.setattr(signin.webbrowser, 'open', auth_server.browser())
 
     creds = login('http://localhost:3000', timeout_s=10)
 
     assert creds.user_name == 'ada@example.com'
-    assert creds_path.stat().st_mode & 0o777 == 0o600
-    saved = json.loads(creds_path.read_text())
-    assert saved['id_token'] == TOKEN
+    path = tmp_path / 'credentials.json'
+    assert path.stat().st_mode & 0o777 == 0o600
+    saved = json.loads(path.read_text())
+    assert saved['access_token'] == ACCESS_TOKEN
     assert saved['refresh_token'] == 'refresh-1'
-    # the command that refreshes it later does not run in this environment
-    assert saved['auth_emulator'] == '127.0.0.1:9099'
+    assert saved['issuer'] == auth_server.issuer
+    asked, = auth_server.authorize_requests
+    assert asked['client_id'] == 'territory-cli'
+    assert asked['scope'] == 'repos code:upload code:read offline_access'
+    assert asked['resource'] == auth_server.location
+    assert asked['redirect_uri'].startswith('http://127.0.0.1:')
 
 
-def test_login_takes_tokens_only_at_its_own_callback(tmp_path, monkeypatch):
-    monkeypatch.setenv('TERRITORY_CLI_CREDENTIALS', str(tmp_path / 'credentials.json'))
-    monkeypatch.setattr(signin.webbrowser, 'open', authorize_in_thread(path='/guessed'))
+def test_login_takes_only_the_answer_to_its_own_request(tmp_path, monkeypatch, auth_server):
+    monkeypatch.setattr(signin.webbrowser, 'open', auth_server.browser(state='guessed'))
 
     with pytest.raises(SystemExit, match='Not signed in'):
         login('http://localhost:3000', timeout_s=2)
@@ -54,60 +55,55 @@ def test_login_takes_tokens_only_at_its_own_callback(tmp_path, monkeypatch):
     assert not (tmp_path / 'credentials.json').exists()
 
 
-@pytest.fixture
-def securetoken():
-    '''A stand-in for the token service: answers refreshes with `answer`.'''
-    class Handler(BaseHTTPRequestHandler):
-        def do_POST(self):
-            self.rfile.read(int(self.headers.get('Content-Length', 0)))
-            server.asked.append(self.path)
-            status, body = server.answer
-            data = json.dumps(body).encode()
-            self.send_response(status)
-            self.send_header('Content-Type', 'application/json')
-            self.send_header('Content-Length', str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+def test_login_says_when_the_user_refused(tmp_path, monkeypatch, auth_server):
+    monkeypatch.setattr(signin.webbrowser, 'open', auth_server.browser(deny=True))
 
-        def log_message(self, *args):
-            pass
-
-    server = HTTPServer(('127.0.0.1', 0), Handler)
-    server.asked = []
-    server.answer = (200, {'id_token': fake_token(email='ada@example.com', n=2), 'refresh_token': 'refresh-2'})
-    Thread(target=server.serve_forever, daemon=True).start()
-    yield server
-    server.shutdown()
+    with pytest.raises(SystemExit, match='access_denied'):
+        login('http://localhost:3000', timeout_s=10)
 
 
-def expired(tmp_path, securetoken):
+def expired(tmp_path, auth_server, refresh_token='refresh-0'):
+    auth_server.refresh_tokens.add(refresh_token)
     path = tmp_path / 'credentials.json'
-    creds = Credentials(TOKEN, 'refresh-1', 'key', time.time() - 1,
-                        auth_emulator=f'127.0.0.1:{securetoken.server_port}', path=path)
-    creds.save()
+    Credentials(issuer=auth_server.issuer, access_token='old', refresh_token=refresh_token,
+                expires_at=time.time() - 1, path=path).save()
     return path
 
 
-def test_an_expired_token_is_refreshed_where_it_came_from(tmp_path, securetoken):
-    path = expired(tmp_path, securetoken)
+def test_an_expired_token_is_refreshed_and_the_refresh_token_replaced(tmp_path, auth_server):
+    path = expired(tmp_path, auth_server)
 
-    token = Credentials.load(path).token()
+    assert Credentials.load(path).token() == ACCESS_TOKEN
 
-    assert token == fake_token(email='ada@example.com', n=2)
-    assert securetoken.asked == ['/securetoken.googleapis.com/v1/token?key=key']
     saved = json.loads(path.read_text())
-    assert saved['refresh_token'] == 'refresh-2'
+    assert saved['refresh_token'] == 'refresh-1'
     assert saved['expires_at'] > time.time()
 
 
-def test_a_refused_refresh_signs_out(tmp_path, securetoken):
-    path = expired(tmp_path, securetoken)
-    securetoken.answer = (400, {'error': {'message': 'TOKEN_EXPIRED'}})
+def test_a_refresh_another_process_made_is_taken_over(tmp_path, auth_server):
+    path = expired(tmp_path, auth_server)
+    mine = Credentials.load(path)
+    Credentials.load(path).token()      # the other process
+
+    # what it would send is used up: it reads what the other one got instead
+    assert mine.token() == ACCESS_TOKEN
+    assert auth_server.issued == 1
+
+
+def test_a_refused_refresh_signs_out(tmp_path, auth_server):
+    path = expired(tmp_path, auth_server)
+    auth_server.refresh_tokens.clear()
 
     with pytest.raises(SignInRejected):
         Credentials.load(path).token()
 
     assert not path.exists()
+
+
+def test_a_sign_in_of_an_older_version_is_none(tmp_path):
+    path = tmp_path / 'credentials.json'
+    path.write_text(json.dumps({'id_token': 'x', 'refresh_token': 'y', 'api_key': 'z'}))
+    assert Credentials.load(path) is None
 
 
 def test_each_web_app_has_its_own_files(monkeypatch):

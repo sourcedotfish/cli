@@ -1,10 +1,11 @@
 '''Connecting Claude Code to Territory.
 
 Claude Code reaches Territory through an MCP service. `territory setup-claude`
-signs the user in, checks that the service answers, and registers its URL with
-`claude mcp add-json` together with a command Claude Code runs whenever it
-connects: `territory mcp-headers`, which prints the user's current ID token and
-the repository of the checkout Claude Code runs in.
+checks that the service answers and registers its URL with `claude mcp
+add-json`, together with a command Claude Code runs whenever it connects:
+`territory mcp-headers`, which prints the repository of the checkout Claude
+Code runs in. Claude Code signs in to the service itself, with OAuth; this
+starts that sign-in.
 '''
 from shutil import which
 from subprocess import DEVNULL, PIPE, STDOUT, SubprocessError, run
@@ -19,7 +20,6 @@ import requests
 from . import __version__
 from .binding import find_binding
 from .git import get_origin
-from .signin import DEFAULT_APP_URL, SignInRejected, app_url, login, signed_in
 
 
 SERVER_NAME = 'territory'
@@ -47,22 +47,9 @@ def setup_claude(args, cwd):
     about = check_service(url)
     print(f'MCP service: {url} ({about["name"]} {about.get("version", "")})')
 
-    app = app_url()
-    creds = signed_in(app)
-    if creds is not None:
-        try:
-            creds.token()
-            print('Signed in as', creds.user_name)
-        except (SignInRejected, requests.RequestException):
-            creds = None
-    if creds is None:
-        login(app)
-
     # TERRITORY_CLI: how to run the CLI instead, such as a development checkout's
     cli = os.environ.get('TERRITORY_CLI') or default_cli()
     helper = f'{cli} mcp-headers'
-    if app != DEFAULT_APP_URL:
-        helper += f' --app {shlex.quote(app)}'
     if args.repo_id:
         helper += f' --repo {shlex.quote(args.repo_id)}'
     config = {'type': 'http', 'url': url, 'headers': {CLI_HEADER: cli}, 'headersHelper': helper}
@@ -92,6 +79,7 @@ def setup_claude(args, cwd):
                 'overwrite it.')
         raise SystemExit(result.returncode)
 
+    sign_in_claude(claude, cwd)
     print()
     print(f'Claude Code can now use Territory {WHERE[args.scope]}.')
     repo = headers.get(REPO_HEADER)
@@ -103,6 +91,18 @@ def setup_claude(args, cwd):
         print('This checkout is not in Territory yet: Claude can register and index it with')
         print(f'`{cli}`, or run `{cli} init` yourself.')
     print('Start `claude` and ask about the code; `/mcp` shows the connection.')
+
+
+def sign_in_claude(claude, cwd):
+    '''Have Claude Code sign in to the service, in the browser, if there is someone to.'''
+    later = ('Sign Claude Code in to Territory: in Claude Code, `/mcp`, select '
+             f'{SERVER_NAME} and choose Authenticate, or run `claude mcp login {SERVER_NAME}`.')
+    if not sys.stdin.isatty():
+        print(later)
+        return
+    print('> claude mcp login', SERVER_NAME)
+    if run([claude, 'mcp', 'login', SERVER_NAME], cwd=cwd).returncode != 0:
+        print(later)
 
 
 def default_cli() -> str:
@@ -126,14 +126,11 @@ def try_helper(helper: str, cwd) -> dict:
 
 
 def mcp_headers(args, cwd):
-    '''What Claude Code sends to the service, printed as JSON. It must not ask anything.'''
+    '''What Claude Code sends to the service, printed as JSON. It must not ask anything.
+
+    No Authorization header: with one, Claude Code would not sign in itself.
+    '''
     headers = {}
-    creds = signed_in(args.app or app_url())
-    if creds is not None:
-        try:
-            headers['Authorization'] = f'Bearer {creds.token()}'
-        except (SignInRejected, requests.RequestException) as e:
-            print(f'not signed in: {e!r}', file=sys.stderr)
     repo = args.repo or checkout_repository(cwd)
     if repo:
         headers[REPO_HEADER] = repo
