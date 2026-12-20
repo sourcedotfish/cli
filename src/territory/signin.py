@@ -39,11 +39,7 @@ SCOPE = 'repos code:upload code:read offline_access'
 
 def app_url() -> str:
     '''The web app to sign in through.'''
-    url = os.environ.get('TERRITORY_APP_URL')
-    if not url and os.environ.get('TERRITORY_AUTHORIZER'):
-        scheme, netloc, *_ = urlparse(os.environ['TERRITORY_AUTHORIZER'])
-        url = f'{scheme}://{netloc}'
-    return (url or DEFAULT_APP_URL).rstrip('/')
+    return (os.environ.get('TERRITORY_APP_URL') or DEFAULT_APP_URL).rstrip('/')
 
 
 def api_url() -> str:

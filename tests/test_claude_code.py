@@ -113,8 +113,7 @@ def setup(tmp_path, monkeypatch):
     monkeypatch.setenv('TERRITORY_CLI', setup.cli)
     # the command Claude Code runs imports this package, from where the tests do
     monkeypatch.setenv('PYTHONPATH', str(Path(territory.__file__).parents[1]))
-    for name in ['TERRITORY_APP_URL', 'TERRITORY_AUTHORIZER']:
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv('TERRITORY_APP_URL', raising=False)
     yield setup
     service.shutdown()
     service.server_close()

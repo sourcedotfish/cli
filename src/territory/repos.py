@@ -30,8 +30,8 @@ EXTENSION_LANGS = {
 
 def init(args, cwd):
     default_root = find_root(cwd).resolve()
-    upload_token = auth(args.upload_token_path)
-    taken = {r['name']: r['id'] for r in list_repos(upload_token)}
+    token = auth(args.token_path)
+    taken = {r['name']: r['id'] for r in list_repos(token)}
 
     def value(given, question, default, parse):
         '''The value given on the command line, else the answer, else (with --yes) the default.'''
@@ -110,7 +110,7 @@ def init(args, cwd):
     spec = {'name': name, 'public': public, 'manual': True, 'lang': lang}
     if origin:
         spec['origin'] = origin
-    repo_id = create_repo(upload_token, spec)
+    repo_id = create_repo(token, spec)
     print(f'Registered {name}.')
     write_binding(repo_root, {'id': repo_id, 'name': name, 'lang': lang})
     print('Run `territory index` to index the code.')
@@ -118,8 +118,8 @@ def init(args, cwd):
 
 def bind(args, cwd):
     repo_root = find_root(cwd).resolve()
-    upload_token = auth(args.upload_token_path)
-    repos = list_repos(upload_token)
+    token = auth(args.token_path)
+    repos = list_repos(token)
 
     if args.name:
         matches = [r for r in repos if r['name'] == args.name] or \

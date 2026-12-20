@@ -4,10 +4,10 @@ from sys import exit
 import requests
 
 from . import __version__
-from .signin import SignInRejected, api_url, app_url, config_file, login, signed_in
+from .signin import SignInRejected, api_url, app_url, login, signed_in
 
 
-def create_build_request(upload_token, repo_id, branch, meta, blob_size, base_branch=None):
+def create_build_request(token, repo_id, branch, meta, blob_size, base_branch=None):
     body = {
         'repo_id': repo_id,
         'branch': branch,
@@ -16,17 +16,17 @@ def create_build_request(upload_token, repo_id, branch, meta, blob_size, base_br
     }
     if base_branch:
         body['base_branch'] = base_branch
-    return _request('POST', '/build-request', upload_token, json=body)
+    return _request('POST', '/build-request', token, json=body)
 
 
-def list_repos(upload_token):
+def list_repos(token):
     '''The repositories the user owns.'''
-    return _request('GET', '/repos', upload_token, params={'f': 'owned'})
+    return _request('GET', '/repos', token, params={'f': 'owned'})
 
 
-def create_repo(upload_token, spec):
+def create_repo(token, spec):
     '''Register a repository; returns its id.'''
-    return _request('POST', '/repos', upload_token, json=spec)['id']
+    return _request('POST', '/repos', token, json=spec)['id']
 
 
 def _request(method, path, token, **kwargs):
@@ -66,12 +66,12 @@ def _error_message(response):
     return response.text
 
 
-def download_resource(upload_token, resource, destination):
+def download_resource(token, resource, destination):
     uploader_api_url = _uploader_api_url()
     response = requests.get(
         uploader_api_url + '/build-resource/' + resource,
         headers={
-            'Authorization': f'Bearer {upload_token}',
+            'Authorization': f'Bearer {token}',
             'User-Agent': f'territory/{__version__}',
         })
     response.raise_for_status()
@@ -80,11 +80,6 @@ def download_resource(upload_token, resource, destination):
 
 def _uploader_api_url():
     return api_url()
-
-
-def legacy_upload_token_path() -> Path:
-    '''Where earlier versions kept the upload token they made with the sign-in.'''
-    return config_file('upload_token', app_url())
 
 
 def api_get(path: str, token: str | None = None):
@@ -100,7 +95,7 @@ def api_get(path: str, token: str | None = None):
 
 
 def auth(token_path: Path | None) -> str:
-    '''What to authorize API requests with: the upload token in `token_path`
+    '''What to authorize API requests with: the access token in `token_path`
     if given, else the user's sign-in (signing in if need be).'''
     if token_path:
         print(f'reading token from {token_path}')

@@ -18,7 +18,6 @@ from territory_testlib import init_repo
 from oauth_fake import ACCESS_TOKEN, AuthServer
 
 
-AUTHORIZER_DIR = Path(__file__).parent / 'authorizer'
 
 TEST_REPO_EXPECTED_FILES = {
     'c': [
@@ -129,7 +128,7 @@ def test_upload_pull_request(mock_authserver, monkeypatch, tmp_path):
     init_repo(repo_path, lang='python')
     # as a CI checkout of a pull request leaves it: no branch to name
     check_call(['git', '-C', repo_path, 'checkout', '--detach'])
-    (tmp_path / 'upload_token').write_text('testtoken')
+    (tmp_path / 'access_token').write_text('testtoken')
 
     mock_authserver.expected_build_request = {
         **BUILD_REQUESTS['python'],
@@ -140,7 +139,7 @@ def test_upload_pull_request(mock_authserver, monkeypatch, tmp_path):
     main([
         '-C', str(repo_path),
         'upload',   # the old name of index
-        '--upload-token-path', str(tmp_path / 'upload_token'),
+        '--token-path', str(tmp_path / 'access_token'),
         '--repo-id', 'test_repo_id',
         '-l', 'python',
         '--pr', 'pr-12',
@@ -231,7 +230,7 @@ def test_tarball_only(tmp_path, lang):
     main([
         '-C', str(repo_path),
         'index',
-        '--upload-token-path', str(tmp_path / 'upload_token'),
+        '--token-path', str(tmp_path / 'access_token'),
         '--tarball-only',
         '-l', lang
     ])
@@ -266,11 +265,11 @@ def answers(monkeypatch):
 
 @pytest.fixture
 def api(mock_authserver, monkeypatch, tmp_path):
-    '''The mock API, and a token for it in tmp_path/upload_token.'''
+    '''The mock API, and a token for it in tmp_path/access_token.'''
     monkeypatch.setenv('TERRITORY_UPLOAD_API', mock_authserver.location)
     monkeypatch.setenv('TERRITORY_APP_URL', mock_authserver.location)
     monkeypatch.setenv('TERRITORY_CLI_CREDENTIALS', str(tmp_path / 'credentials.json'))
-    (tmp_path / 'upload_token').write_text('testtoken')
+    (tmp_path / 'access_token').write_text('testtoken')
 
     def no_browser(*args, **kwargs):
         raise AssertionError('the CLI asked for a token through the browser')
@@ -281,7 +280,7 @@ def api(mock_authserver, monkeypatch, tmp_path):
 
 def run(repo_path, *args):
     # with the token the api fixture wrote above the repositories
-    token_path = next(d / 'upload_token' for d in repo_path.parents if (d / 'upload_token').exists())
+    token_path = next(d / 'access_token' for d in repo_path.parents if (d / 'access_token').exists())
     main(['-C', str(repo_path), *args, '--token-path', str(token_path)])
 
 
@@ -605,18 +604,13 @@ def test_login_force_signs_in_again_and_ends_the_old_sign_in(api, tmp_path, monk
     assert api.auth.revoked == ['refresh-0']
 
 
-def test_logout_ends_the_sign_in(api, tmp_path, monkeypatch, capsys):
+def test_logout_ends_the_sign_in(api, tmp_path, capsys):
     sign_in_as_ada(tmp_path, api.auth)
-    # what earlier versions kept: an upload token made with the sign-in
-    legacy = tmp_path / 'legacy_upload_token'
-    legacy.write_text('oldtoken')
-    monkeypatch.setattr('territory.cli.legacy_upload_token_path', lambda: legacy)
 
     main(['logout'])
 
     assert 'Signed out ada@example.com' in capsys.readouterr().out
     assert not (tmp_path / 'credentials.json').exists()
-    assert not legacy.exists()
     assert api.auth.revoked == ['refresh-0']
 
     main(['logout'])
@@ -646,7 +640,7 @@ class ApiMock:
         }
 
 
-# what the mock API takes: an upload token, or the access token of a sign-in
+# what the mock API takes: a personal access token, or the access token of a sign-in
 TOKENS = ('testtoken', ACCESS_TOKEN)
 
 
