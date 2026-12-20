@@ -21,7 +21,7 @@ test = [
 
 [project.urls]
 Home = "https://source.fish"
-Source = "https://github.com/territory-dev/cli"
+Source = "https://github.com/sourcedotfish/cli"
 
 [project.scripts]
 sourcefish = "sourcefish.cli:main"
