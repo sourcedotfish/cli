@@ -12,6 +12,7 @@ import time
 from flask import Flask, request
 import pytest
 
+from sourcefish.api_client import ApiError, InsufficientScope, InvalidToken, list_repos
 from sourcefish.cli import main
 from sourcefish.signin import Credentials
 from sourcefish_testlib import init_repo
@@ -617,6 +618,116 @@ def test_logout_ends_the_sign_in(api, tmp_path, capsys):
     assert 'Not signed in' in capsys.readouterr().out
 
 
+INVALID_TOKEN = {'WWW-Authenticate': 'Bearer error="invalid_token"'}
+NEEDS_REPOS = {'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="repos"'}
+
+
+@pytest.mark.parametrize('answer, kind, message, details', [
+    (('Invalid, expired or revoked access token', 401, INVALID_TOKEN),
+     InvalidToken, 'Invalid, expired or revoked access token', {}),
+    (('Unknown access token', 401), InvalidToken, 'Unknown access token', {}),
+    (('This needs a token with the scope repos', 403, NEEDS_REPOS),
+     InsufficientScope, 'This needs a token with the scope repos', {'scopes': ['repos']}),
+    (('', 403, {'WWW-Authenticate': 'Bearer error=insufficient_scope, scope="repos maps"'}),
+     InsufficientScope, 'FORBIDDEN', {'scopes': ['repos', 'maps']}),
+    (({'errors': {'lang': '"lang" is unknown', 'name': '"name" is too long'}}, 400),
+     ApiError, '"lang" is unknown\n"name" is too long',
+     {'fields': {'lang': '"lang" is unknown', 'name': '"name" is too long'}}),
+    (({'error': 'Choose a display name first'}, 400), ApiError, 'Choose a display name first', {}),
+    (('No access', 403), ApiError, 'No access', {}),
+    (('hourly upload quota exceeded', 429, {'WWW-Authenticate': 'Basic realm="x"'}),
+     ApiError, 'hourly upload quota exceeded', {}),
+])
+def test_error_answers(api, answer, kind, message, details):
+    api.refusals['GET /repos'] = answer
+
+    with pytest.raises(ApiError) as raised:
+        list_repos('testtoken')
+
+    error = raised.value
+    assert type(error) is kind
+    assert (error.status, str(error)) == (answer[1], message)
+    for name, value in details.items():
+        assert getattr(error, name) == value
+
+
+def test_a_refused_token_from_a_file(api, tmp_path):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    bound(repo_path)
+    api.refusals['POST /build-request'] = ('Invalid access token', 401, INVALID_TOKEN)
+
+    with pytest.raises(SystemExit) as raised:
+        run(repo_path, 'index')
+
+    assert str(raised.value) == (
+        'Error from SourceFish (HTTP 401): Invalid access token\n'
+        f'The access token in {tmp_path / "access_token"} was not accepted: it may have expired or '
+        f'been revoked. Make a new one under Apps and tokens ({api.location}/apps-and-tokens), or '
+        'leave out --token-path to use your sign-in.')
+
+
+def test_a_sign_in_without_the_scope(api, tmp_path):
+    sign_in_as_ada(tmp_path, api.auth)
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    api.refusals['GET /repos'] = ('This needs a token with the scope repos', 403, NEEDS_REPOS)
+
+    with pytest.raises(SystemExit) as raised:
+        main(['-C', str(repo_path), 'bind', 'one'])
+
+    assert str(raised.value) == (
+        'Error from SourceFish (HTTP 403): This needs a token with the scope repos\n'
+        'Your sign-in does not allow this: it needs repos. '
+        'Run `sourcefish login --force` to sign in again.')
+
+
+def test_status_with_a_revoked_sign_in(api, tmp_path):
+    sign_in_as_ada(tmp_path, api.auth)
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    bound(repo_path)
+    api.refusals['GET /repos/r1/branches/main/builds'] = (
+        'Invalid, expired or revoked access token', 401, INVALID_TOKEN)
+
+    with pytest.raises(SystemExit, match='Your sign-in was not accepted'):
+        main(['-C', str(repo_path), 'status'])
+
+
+def test_status_of_a_repository_not_visible(api, tmp_path, capsys):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    bound(repo_path)
+    api.refusals['GET /repos/r1/branches/main/builds'] = api.refusals['GET /repos/r1'] = ('No access', 403)
+
+    assert status_json(repo_path, capsys)['repository_missing'] is True
+
+
+def test_init_refused_for_the_account(api, tmp_path):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    api.refusals['POST /repos'] = ({'error': 'Choose a display name first'}, 400)
+
+    with pytest.raises(SystemExit) as raised:
+        run(repo_path, 'init', '--yes', '--name', 'mine', '--public')
+
+    assert str(raised.value) == (
+        'SourceFish did not register mine (HTTP 400): Choose a display name first\n'
+        f'Your account is in the web app: {api.location}/account')
+    assert not (repo_path / '.sourcefish').exists()
+
+
+def test_init_refused_for_its_fields(api, tmp_path):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    api.refusals['POST /repos'] = ({'errors': {'origin': '"origin" must be a valid uri'}}, 400)
+
+    with pytest.raises(SystemExit) as raised:
+        run(repo_path, 'init', '--yes', '--name', 'mine', '--public', '--origin', 'nowhere')
+
+    assert str(raised.value) == 'Error from SourceFish (HTTP 400): "origin" must be a valid uri'
+
+
 class ApiMock:
     def __init__(self):
         self.upload_intent_created = False
@@ -625,6 +736,7 @@ class ApiMock:
         self.repos = []     # the user's repositories
         self.builds = {}    # repository id: {branch: [finished builds, latest first]}
         self.created = []   # bodies of the requests to create one
+        self.refusals = {}  # 'METHOD /path': the error answer every such request gets
         self.expected_build_request = {
             'repo_id': 'test_repo_id',
             'branch': 'main',
@@ -650,6 +762,10 @@ def mock_authserver():
     api = ApiMock()
     api.auth = AuthServer()
     api.auth.add_routes(app)
+
+    @app.before_request
+    def refuse():
+        return api.refusals.get(f'{request.method} {request.path}')
 
     @app.route('/build-request', methods=['POST'])
     def create_upload_intent():

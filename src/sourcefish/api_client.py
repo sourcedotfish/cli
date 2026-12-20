@@ -1,10 +1,101 @@
+'''The SourceFish API.
+
+An error answer is raised as an ApiError. Where the API says, with a
+`WWW-Authenticate: Bearer` challenge (RFC 6750), that the token is the
+problem, it is a TokenError: InvalidToken or InsufficientScope.
+'''
 from pathlib import Path
-from sys import exit
+import re
 
 import requests
 
 from . import __version__
 from .signin import SignInRejected, api_url, app_url, login, signed_in
+
+
+class ApiError(Exception):
+    '''An error answer of the API: its HTTP `status` and `message`, and for a
+    request the API found invalid, its complaints by field in `fields`.'''
+
+    def __init__(self, status: int, message: str, fields: dict[str, str] | None = None):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+        self.fields = fields or {}
+
+    @staticmethod
+    def from_response(response: requests.Response) -> 'ApiError':
+        message, fields = _error_body(response)
+        challenge = _bearer_challenge(response)
+        error = challenge.get('error')
+        if response.status_code == 401 or error == 'invalid_token':
+            return InvalidToken(response.status_code, message)
+        if error == 'insufficient_scope':
+            return InsufficientScope(
+                response.status_code, message, challenge.get('scope', '').split())
+        return ApiError(response.status_code, message, fields)
+
+
+class TokenError(ApiError):
+    '''The token the request was made with is the problem.'''
+
+
+class InvalidToken(TokenError):
+    '''The token is malformed, expired or revoked.'''
+
+
+class InsufficientScope(TokenError):
+    '''The token is valid but does not allow the request. `scopes` are those
+    the API names, any of which would.'''
+
+    def __init__(self, status: int, message: str, scopes: list[str]):
+        super().__init__(status, message)
+        self.scopes = scopes
+
+
+def _error_body(response: requests.Response) -> tuple[str, dict[str, str]]:
+    '''What an error answer says, and its complaints by field. The API answers
+    an invalid request with {"errors": {field: complaint}}, and others with
+    {"error": message} or plain text.'''
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if isinstance(body, dict):
+        if isinstance(body.get('errors'), dict):
+            fields = {str(k): str(v) for k, v in body['errors'].items()}
+            return '\n'.join(fields.values()), fields
+        if body.get('error'):
+            return str(body['error']), {}
+    return response.text.strip() or response.reason or 'no message', {}
+
+
+# An auth-param of a challenge. The values of RFC 6750's error and scope
+# have no quotes or backslashes in them, so a quoted one needs no unescaping.
+_AUTH_PARAM = re.compile(r'(\w+)\s*=\s*("[^"]*"|[^\s,]*)')
+
+
+def _bearer_challenge(response: requests.Response) -> dict[str, str]:
+    '''The parameters of the answer's Bearer challenge, such as
+    {"error": "insufficient_scope", "scope": "code:upload"}.'''
+    scheme, _, params = response.headers.get('WWW-Authenticate', '').strip().partition(' ')
+    if scheme.lower() != 'bearer':
+        return {}
+    return {name.lower(): value.strip('"') for name, value in _AUTH_PARAM.findall(params)}
+
+
+def _headers(token: str | None) -> dict[str, str]:
+    headers = {'User-Agent': f'sourcefish/{__version__}'}
+    if token:
+        headers['Authorization'] = f'Bearer {token}'
+    return headers
+
+
+def _request(method, path, token, **kwargs):
+    response = requests.request(method, api_url() + path, headers=_headers(token), **kwargs)
+    if not response.ok:
+        raise ApiError.from_response(response)
+    return response.json()
 
 
 def create_build_request(token, repo_id, branch, meta, blob_size, base_branch=None):
@@ -29,69 +120,17 @@ def create_repo(token, spec):
     return _request('POST', '/repos', token, json=spec)['id']
 
 
-def _request(method, path, token, **kwargs):
-    response = requests.request(
-        method,
-        _uploader_api_url() + path,
-        headers={
-            'Authorization': f'Bearer {token}',
-            'User-Agent': f'sourcefish/{__version__}',
-        },
-        **kwargs)
-    if not response.ok:
-        print('HTTP status', response.status_code)
-        message = _error_message(response)
-        if token.count(':') == 2 and response.status_code in (401, 403):
-            # an access token from a file
-            message += ('\nThe access token given with --token-path was not accepted, or does not '
-                        f'allow this. Make one that does in the web app ({app_url()}/apps-and-tokens), '
-                        'or leave the option out to use your sign-in.')
-        elif 'scope' in message or 'access token' in message:
-            message += '\nRun `sourcefish login --force` to sign in again.'
-        elif 'display name' in message:
-            message += f' in the web app ({app_url()}), then run this again.'
-        exit(message)
-    return response.json()
-
-
-def _error_message(response):
-    try:
-        body = response.json()
-    except ValueError:
-        return response.text
-    if isinstance(body, dict) and isinstance(body.get('errors'), dict):
-        return '\n'.join(str(e) for e in body['errors'].values())
-    if isinstance(body, dict) and body.get('error'):
-        return str(body['error'])
-    return response.text
-
-
-def download_resource(token, resource, destination):
-    uploader_api_url = _uploader_api_url()
-    response = requests.get(
-        uploader_api_url + '/build-resource/' + resource,
-        headers={
-            'Authorization': f'Bearer {token}',
-            'User-Agent': f'sourcefish/{__version__}',
-        })
-    response.raise_for_status()
-    destination.write_bytes(response.content)
-
-
-def _uploader_api_url():
-    return api_url()
-
-
 def api_get(path: str, token: str | None = None):
-    '''GET from the maps API, signed in or not; None where there is nothing to see.'''
-    headers = {'User-Agent': f'sourcefish/{__version__}'}
-    if token:
-        headers['Authorization'] = f'Bearer {token}'
-    response = requests.get(_uploader_api_url() + path, headers=headers, timeout=15)
-    if response.status_code in (403, 404):
+    '''GET from the maps API, signed in or not; None where there is nothing
+    to see: what does not exist, or is not the user's to see.'''
+    response = requests.get(api_url() + path, headers=_headers(token), timeout=15)
+    if response.ok:
+        return response.json()
+    error = ApiError.from_response(response)
+    if response.status_code == 404 or (
+            response.status_code == 403 and not isinstance(error, TokenError)):
         return None
-    response.raise_for_status()
-    return response.json()
+    raise error
 
 
 def auth(token_path: Path | None) -> str:

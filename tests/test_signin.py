@@ -100,9 +100,9 @@ def test_a_refused_refresh_signs_out(tmp_path, auth_server):
     assert not path.exists()
 
 
-def test_a_sign_in_of_an_older_version_is_none(tmp_path):
+def test_an_unreadable_sign_in_is_none(tmp_path):
     path = tmp_path / 'credentials.json'
-    path.write_text(json.dumps({'id_token': 'x', 'refresh_token': 'y', 'api_key': 'z'}))
+    path.write_text(json.dumps({'refresh_token': 'y'}))
     assert Credentials.load(path) is None
 
 

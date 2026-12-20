@@ -8,7 +8,7 @@ import re
 
 import requests
 
-from .api_client import api_get, auth, create_repo, list_repos
+from .api_client import ApiError, TokenError, api_get, auth, create_repo, list_repos
 from .binding import find_bound_root, find_root, read_binding, write_binding
 from .c import compile_databases
 from .claude_code import without_credentials
@@ -110,7 +110,16 @@ def init(args, cwd):
     spec = {'name': name, 'public': public, 'manual': True, 'lang': lang}
     if origin:
         spec['origin'] = origin
-    repo_id = create_repo(token, spec)
+    try:
+        repo_id = create_repo(token, spec)
+    except ApiError as e:
+        if isinstance(e, TokenError) or e.fields or not 400 <= e.status < 500:
+            raise
+        # what is left is the account's: it has no display name yet, or may
+        # not register this
+        raise SystemExit(
+            f'SourceFish did not register {name} (HTTP {e.status}): {e}\n'
+            f'Your account is in the web app: {app_url()}/account')
     print(f'Registered {name}.')
     write_binding(repo_root, {'id': repo_id, 'name': name, 'lang': lang})
     print('Run `sourcefish index` to index the code.')

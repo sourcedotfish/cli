@@ -109,7 +109,7 @@ token instead.
 1.  In "Settings" go to
     [Apps and tokens](https://app.source.fish/apps-and-tokens).
 2.  Create a new token: to index, it needs to see and register your
-    repositories and to upload code (what is checked at first).  Choose
+    repositories and to upload code (the permissions selected by default).  Choose
     how long it lasts, and save its text to a file.
 3.  Point the CLI to the file with `--token-path`, e.g.:
     ```
@@ -122,7 +122,7 @@ token instead.
 
 
 Using SourceFish from Claude Code
-================================
+=================================
 
 [Claude Code](https://claude.com/claude-code) can work with SourceFish through
 SourceFish's MCP service.  Once it is connected, Claude can:

@@ -121,7 +121,7 @@ class Credentials:
 
     @classmethod
     def load(cls, path: Path) -> Credentials | None:
-        '''The sign-in kept at `path`; None for none, or for one of an older version.'''
+        '''The sign-in kept at `path`; None if there is none, or it cannot be read.'''
         try:
             raw = json.loads(path.read_text())
             return cls(

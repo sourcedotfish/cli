@@ -35,11 +35,11 @@ elif sys.argv[1:3] == ['mcp', 'remove']:
     registered.unlink(missing_ok=True)
 '''
 
-ABOUT = {'name': 'sourcefish-mcp', 'version': '9.9.9', 'sign_in': 'bearer'}
+ABOUT = {'name': 'sourcefish-mcp', 'version': '9.9.9'}
 
 
 def fake_token(**claims) -> str:
-    '''An ID token as far as the CLI looks at one: it only reads the claims.'''
+    '''An access token as far as the CLI looks at one: it only reads the claims.'''
     part = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip('=')
     return f"{part({'alg': 'none'})}.{part(claims)}.sig"
 

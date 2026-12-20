@@ -14,7 +14,7 @@ import tarfile
 import requests
 import tqdm
 
-from .api_client import auth, create_build_request
+from .api_client import ApiError, InsufficientScope, TokenError, auth, create_build_request
 from .binding import find_root, read_binding
 from .claude_code import DEFAULT_URL, mcp_headers, setup_claude
 from .git import list_repo_files, get_sha, get_commit_message, get_branch
@@ -35,7 +35,30 @@ def main(argv=None):
 
     print(VERSION_STRING, file=sys.stderr)
     cwd = (args.C or Path.cwd()).resolve()
-    args.func(args, cwd)
+    try:
+        args.func(args, cwd)
+    except ApiError as e:
+        raise SystemExit(describe_api_error(e, getattr(args, 'token_path', None)))
+
+
+def describe_api_error(error: ApiError, token_path: Path | None) -> str:
+    '''What to tell the user about an error answer of the API, and what to do
+    about it. `token_path` is the --token-path the command was given.'''
+    lines = [f'Error from SourceFish (HTTP {error.status}): {error}']
+    if isinstance(error, TokenError):
+        if isinstance(error, InsufficientScope):
+            problem = 'does not allow this'
+            if error.scopes:
+                problem += f': it needs {" or ".join(error.scopes)}'
+        else:
+            problem = 'was not accepted: it may have expired or been revoked'
+        if token_path:
+            lines.append(
+                f'The access token in {token_path} {problem}. Make a new one under Apps and '
+                f'tokens ({app_url()}/apps-and-tokens), or leave out --token-path to use your sign-in.')
+        else:
+            lines.append(f'Your sign-in {problem}. Run `sourcefish login --force` to sign in again.')
+    return '\n'.join(lines)
 
 
 # the files the repository has, for the indexer
@@ -214,7 +237,7 @@ sp.add_argument(
     type=Path,
     help=TOKEN_PATH_HELP)
 sp.add_argument('--root', help='root directory of the repository (default: the git checkout\'s)')
-sp.add_argument('--origin', help='where the code comes from ("" for nowhere; default: the origin remote)')
+sp.add_argument('--origin', help='where the code comes from ("-" for none; default: the origin remote)')
 sp.add_argument('--name', help='name of the repository')
 sp.add_argument('-l', '--lang', choices=['c', 'c++', 'go', 'python'], help='language to parse')
 visibility = sp.add_mutually_exclusive_group()

@@ -25,8 +25,7 @@ from .git import get_origin
 SERVER_NAME = 'sourcefish'
 SERVICE_NAME = 'sourcefish-mcp'
 
-# A placeholder until the service is hosted: nothing answers there yet.
-# --url or SOURCEFISH_MCP_URL point at a running one.
+# --url or SOURCEFISH_MCP_URL point at another one.
 DEFAULT_URL = 'https://mcp.source.fish/mcp'
 
 # Tells the service which repository a request is about: an id, or the URL of
