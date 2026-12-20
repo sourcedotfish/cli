@@ -1,12 +1,10 @@
 from pathlib import Path
-from socket import gethostname
 from sys import exit
-import os
 
 import requests
 
 from . import __version__
-from .signin import SignInRejected, app_url, config_file, login, signed_in, write_private
+from .signin import SignInRejected, api_url, app_url, config_file, login, signed_in
 
 
 def create_build_request(upload_token, repo_id, branch, meta, blob_size, base_branch=None):
@@ -44,7 +42,9 @@ def _request(method, path, token, **kwargs):
         print('HTTP status', response.status_code)
         message = _error_message(response)
         if 'upload token' in message:
-            message += '\nRun `territory login --force` to get a new one.'
+            message += '\nCheck the file given with --upload-token-path, or leave it out to use your sign-in.'
+        elif 'scope' in message or 'access token' in message:
+            message += '\nRun `territory login --force` to sign in again.'
         elif 'display name' in message:
             message += f' in the web app ({app_url()}), then run this again.'
         exit(message)
@@ -76,25 +76,19 @@ def download_resource(upload_token, resource, destination):
 
 
 def _uploader_api_url():
-    return os.environ.get(
-        'TERRITORY_UPLOAD_API',
-        'https://maps.source.fish')
+    return api_url()
 
 
-def default_upload_token_path() -> Path:
+def legacy_upload_token_path() -> Path:
+    '''Where earlier versions kept the upload token they made with the sign-in.'''
     return config_file('upload_token', app_url())
 
 
-def create_upload_token(id_token: str) -> str:
-    '''A new upload token of the signed-in user, named after this machine.'''
-    return _request('POST', '/upload-tokens', id_token, json={'display_name': gethostname()})['upload_token']
-
-
-def api_get(path: str, id_token: str | None = None):
+def api_get(path: str, token: str | None = None):
     '''GET from the maps API, signed in or not; None where there is nothing to see.'''
     headers = {'User-Agent': f'territory/{__version__}'}
-    if id_token:
-        headers['Authorization'] = f'Bearer {id_token}'
+    if token:
+        headers['Authorization'] = f'Bearer {token}'
     response = requests.get(_uploader_api_url() + path, headers=headers, timeout=15)
     if response.status_code in (403, 404):
         return None
@@ -102,24 +96,17 @@ def api_get(path: str, id_token: str | None = None):
     return response.json()
 
 
-def auth(token_path: Path | None, force_acquire=False) -> str:
-    '''The upload token; one is made with the user's sign-in where there is none.'''
-    token_path = token_path or default_upload_token_path()
-    if not force_acquire and token_path.is_file():
+def auth(token_path: Path | None) -> str:
+    '''What to authorize API requests with: the upload token in `token_path`
+    if given, else the user's sign-in (signing in if need be).'''
+    if token_path:
         print(f'reading token from {token_path}')
         return token_path.read_text().strip()
-
     app = app_url()
-    id_token = None
-    creds = None if force_acquire else signed_in(app)
+    creds = signed_in(app)
     if creds is not None:
         try:
-            id_token = creds.token()
+            return creds.token()
         except SignInRejected:
             pass
-    if id_token is None:
-        id_token = login(app).token()
-    token = create_upload_token(id_token)
-    print(f'storing token in {token_path}')
-    write_private(token_path, token)
-    return token
+    return login(app).token()
