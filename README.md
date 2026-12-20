@@ -56,7 +56,10 @@ territory init --yes --name my-repo --lang c --public
 The first time you use the client, it opens the web browser, where you sign in
 and authorize it.  `territory login` does that on its own, and says who you
 are signed in as; `territory login --force` signs in again, for instance as
-another account.  `territory logout` ends the sign-in on this computer.
+another account.  `territory logout` ends the sign-in on this computer; the
+web app lists every app signed in to your account, under
+[Apps and tokens](https://app.source.fish/apps-and-tokens), and can end the
+sign-in of any of them.
 
 If the repository is registered already, because you added it in the web app
 or ran `territory init` in another checkout, bind this checkout to it instead:
@@ -104,7 +107,7 @@ authentication flow is not suitable (e.g. a CI build), give the CLI an access
 token instead.
 
 1.  In "Settings" go to
-    [Access tokens](https://app.source.fish/access-tokens).
+    [Apps and tokens](https://app.source.fish/apps-and-tokens).
 2.  Create a new token: to index, it needs to see and register your
     repositories and to upload code (what is checked at first).  Choose
     how long it lasts, and save its text to a file.

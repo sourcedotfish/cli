@@ -190,7 +190,7 @@ def sign_out(args, cwd):
 
 
 TOKEN_PATH_HELP = (
-    'file with an access token (made in the web app, under Access tokens) to '
+    'file with an access token (made in the web app, under Apps and tokens) to '
     'use instead of your sign-in, as in CI')
 
 parser = ArgumentParser()
