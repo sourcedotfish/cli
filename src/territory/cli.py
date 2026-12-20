@@ -14,7 +14,7 @@ import tarfile
 import requests
 import tqdm
 
-from .api_client import auth, create_build_request, legacy_upload_token_path
+from .api_client import auth, create_build_request
 from .binding import find_root, read_binding
 from .claude_code import DEFAULT_URL, mcp_headers, setup_claude
 from .git import list_repo_files, get_sha, get_commit_message, get_branch
@@ -49,7 +49,7 @@ class Package:
     repo_root: Path
     captured_files: set[Path]
     index_system: bool
-    upload_token: str | None
+    token: str | None
 
 
 def index(args, cwd):
@@ -73,9 +73,9 @@ def index(args, cwd):
         lang_name = lang_name or binding.get('lang')
         print(f'repository: {binding.get("name")} ({repo_id})')
 
-    upload_token = None
+    token = None
     if not args.tarball_only:
-        upload_token = auth(args.upload_token_path)
+        token = auth(args.token_path)
 
     if lang_name == 'go':
         lang = go.Lang()
@@ -101,7 +101,7 @@ def index(args, cwd):
             repo_root=repo_root,
             captured_files=captured_files,
             index_system=args.system,
-            upload_token=upload_token,
+            token=token,
         )
         lang.prepare_package(package)
 
@@ -143,7 +143,7 @@ def index(args, cwd):
         print('registering build request')
         blob_size = tarball_path.stat().st_size
         intent = create_build_request(
-            upload_token, repo_id, branch, meta, blob_size,
+            token, repo_id, branch, meta, blob_size,
             base_branch=args.base)
         jobs_page_url = intent.get('jobsPageUrl')
 
@@ -173,13 +173,14 @@ def sign_in(args, cwd):
 
 
 def sign_out(args, cwd):
-    '''End the sign-in kept on this computer, and remove what older versions kept.'''
+    '''End the sign-in kept on this computer.'''
     app = app_url()
     creds = signed_in(app)
     if creds is not None:
         creds.revoke()
-    removed = [p for p in (credentials_path(app), legacy_upload_token_path()) if p.is_file()]
-    for path in removed:
+    path = credentials_path(app)
+    removed = path.is_file()
+    if removed:
         path.unlink()
         print(f'removed {path}')
     if creds is not None:
@@ -188,7 +189,7 @@ def sign_out(args, cwd):
         print('Not signed in')
 
 
-UPLOAD_TOKEN_HELP = (
+TOKEN_PATH_HELP = (
     'file with an access token (made in the web app, under Access tokens) to '
     'use instead of your sign-in, as in CI')
 
@@ -208,10 +209,10 @@ sp = subparsers.add_parser(
         'indexes the code into it. Asks you to confirm its details first.')
 sp.set_defaults(func=init)
 sp.add_argument(
-    '--token-path', '--upload-token-path',
-    dest='upload_token_path',
+    '--token-path',
+    dest='token_path',
     type=Path,
-    help=UPLOAD_TOKEN_HELP)
+    help=TOKEN_PATH_HELP)
 sp.add_argument('--root', help='root directory of the repository (default: the git checkout\'s)')
 sp.add_argument('--origin', help='where the code comes from ("" for nowhere; default: the origin remote)')
 sp.add_argument('--name', help='name of the repository')
@@ -240,10 +241,10 @@ sp.add_argument(
     metavar='REPO-NAME',
     help='name (or id) of the repository; without it, choose from a list of yours')
 sp.add_argument(
-    '--token-path', '--upload-token-path',
-    dest='upload_token_path',
+    '--token-path',
+    dest='token_path',
     type=Path,
-    help=UPLOAD_TOKEN_HELP)
+    help=TOKEN_PATH_HELP)
 
 sp = index_parser = subparsers.add_parser(
     'index',
@@ -259,10 +260,10 @@ sp.add_argument(
     choices=['c', 'c++', 'go', 'python'],
     help='language to parse (default: that of the bound repository, or c)')
 sp.add_argument(
-    '--token-path', '--upload-token-path',
-    dest='upload_token_path',
+    '--token-path',
+    dest='token_path',
     type=Path,
-    help=UPLOAD_TOKEN_HELP)
+    help=TOKEN_PATH_HELP)
 sp.add_argument(
     '--system',
     action='store_true',

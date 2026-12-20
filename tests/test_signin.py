@@ -111,5 +111,4 @@ def test_each_web_app_has_its_own_files(monkeypatch):
     dev = config_file('credentials.json', 'http://localhost:13660')
     assert default.name == 'credentials.json'
     assert dev.name == 'credentials-localhost-13660.json'
-    assert config_file('upload_token', 'http://localhost:13660').name == 'upload_token-localhost-13660'
     assert dev.parent == default.parent
