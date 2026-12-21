@@ -164,6 +164,61 @@ def test_pull_request_arguments(tmp_path, capsys, args):
     assert not (tmp_path / 'sourcefish_upload.tar.gz').exists()
 
 
+def test_upload_named_branch(mock_authserver, monkeypatch, tmp_path):
+    monkeypatch.setenv('SOURCEFISH_UPLOAD_API', mock_authserver.location)
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    check_call(['git', '-C', repo_path, 'checkout', '--detach'])
+    (tmp_path / 'access_token').write_text('testtoken')
+
+    mock_authserver.expected_build_request = {
+        **BUILD_REQUESTS['python'],
+        'branch': 'release-1',
+    }
+
+    main([
+        '-C', str(repo_path),
+        'index',
+        '--token-path', str(tmp_path / 'access_token'),
+        '--repo-id', 'test_repo_id',
+        '-l', 'python',
+        '--branch', 'release-1',
+    ])
+
+    assert len(mock_authserver.uploaded) == 1
+
+
+def test_detached_head_needs_a_branch(mock_authserver, monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv('SOURCEFISH_UPLOAD_API', mock_authserver.location)
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    check_call(['git', '-C', repo_path, 'checkout', '--detach'])
+    (tmp_path / 'access_token').write_text('testtoken')
+
+    with pytest.raises(SystemExit):
+        main([
+            '-C', str(repo_path),
+            'index',
+            '--token-path', str(tmp_path / 'access_token'),
+            '--repo-id', 'test_repo_id',
+            '-l', 'python',
+        ])
+
+    assert '--branch' in capsys.readouterr().err
+    assert not mock_authserver.uploaded
+
+
+@pytest.mark.parametrize('args', [
+    ['--repo-id', 'test_repo_id', '--branch', 'b', '--pr', 'pr-12', '--base', 'main'],
+    ['--tarball-only', '--branch', 'b'],
+])
+def test_branch_arguments(tmp_path, capsys, args):
+    with pytest.raises(SystemExit):
+        main(['-C', str(tmp_path), 'index', '-l', 'python', *args])
+
+    assert '--branch' in capsys.readouterr().err
+
+
 def tarball_names(tarball_path, root):
     with tarfile.open(tarball_path, 'r:gz') as tf:
         return {n.removeprefix(str(root).lstrip('/') + '/') for n in tf.getnames()}

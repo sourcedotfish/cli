@@ -80,9 +80,19 @@ def index(args, cwd):
         index_parser.error('--pr and --base go together')
     if args.pr and args.tarball_only:
         index_parser.error('--pr does not go with --tarball-only')
+    if args.branch and (args.pr or args.tarball_only):
+        index_parser.error('--branch does not go with --pr or --tarball-only')
 
     repo_root = find_root(cwd).resolve()
     print('repository root directory:', repo_root)
+
+    # builds of a pull request go under its name: where one is built, HEAD
+    # is often not on a branch at all
+    branch = args.pr or args.branch
+    if not (branch or args.tarball_only):
+        branch = get_branch(repo_root)
+        if branch == 'HEAD':
+            index_parser.error('HEAD is not on a branch: name the build with --branch')
 
     repo_id = args.repo_id
     lang_name = args.lang
@@ -149,12 +159,7 @@ def index(args, cwd):
 
         print('collecting commit info')
         if args.pr:
-            # builds of a pull request go under its name: where one is
-            # built, HEAD is often not on a branch at all
-            branch = args.pr
             print(f'pull request {args.pr} into {args.base}')
-        else:
-            branch = str(get_branch(repo_root))
         meta = {
             'commit': get_sha(repo_root),
             'commit_message': get_commit_message(repo_root),
@@ -299,6 +304,9 @@ repo_or_tarball.add_argument(
     '--tarball-only',
     action='store_true',
     help='do not upload, create sourcefish_upload.tar.gz output only')
+sp.add_argument(
+    '--branch',
+    help='store the build under BRANCH (default: the branch checked out)')
 sp.add_argument(
     '--pr',
     metavar='PR-NAME',
