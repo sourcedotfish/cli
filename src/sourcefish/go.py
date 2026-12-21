@@ -3,7 +3,7 @@ from pathlib import Path
 from subprocess import check_call
 
 
-GO_SCANNER_PACKAGE = 'github.com/territory-dev/territory-go-scanner/cmd/territory-go-scanner@main'
+GO_SCANNER_PACKAGE = 'github.com/sourcedotfish/territory-go-scanner/cmd/territory-go-scanner@main'
 
 
 class Lang:
