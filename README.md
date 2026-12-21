@@ -9,7 +9,7 @@ Watch a video walkthrough:
 
 ### For C/C++ Projects
 Clone your repository and generate `compile_commands.json`. See examples of how this can be generated
-[here](https://github.com/territory-dev/builds?tab=readme-ov-file#how-do-i-generate-compile_commandsjson).
+[here](https://github.com/sourcedotfish/builds?tab=readme-ov-file#how-do-i-generate-compile_commandsjson).
 
 ### For Go Projects
 Clone your repository and ensure your Go module is properly initialized:
