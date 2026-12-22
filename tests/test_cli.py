@@ -151,6 +151,19 @@ def test_upload_pull_request(mock_authserver, monkeypatch, tmp_path):
     assert len(mock_authserver.uploaded) == 1
 
 
+def test_upload_token_from_env(mock_authserver, monkeypatch, tmp_path):
+    monkeypatch.setenv('SOURCEFISH_UPLOAD_API', mock_authserver.location)
+    monkeypatch.setenv('SOURCEFISH_TOKEN', 'testtoken\n')
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+
+    mock_authserver.expected_build_request = BUILD_REQUESTS['python']
+
+    main(['-C', str(repo_path), 'index', '--repo-id', 'test_repo_id', '-l', 'python'])
+
+    assert len(mock_authserver.uploaded) == 1
+
+
 @pytest.mark.parametrize('args', [
     ['--repo-id', 'test_repo_id', '--pr', 'pr-12'],
     ['--repo-id', 'test_repo_id', '--base', 'main'],

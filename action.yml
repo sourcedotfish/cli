@@ -1,0 +1,80 @@
+name: 'SourceFish index'
+description: 'Index the code of your branches and pull requests with SourceFish.'
+author: 'SourceFish'
+branding:
+  icon: 'upload-cloud'
+  color: 'blue'
+
+inputs:
+  token:
+    description: >
+      SourceFish access token, from a GitHub secret. Create one in the web app,
+      under Settings > Apps and tokens.
+    required: true
+  repo-id:
+    description: >
+      SourceFish repository to index into. Default: the one in
+      .sourcefish/repo.json, if you committed that file.
+    required: false
+    default: ''
+  lang:
+    description: >
+      Language to parse: c, c++, go or python. Default: that of
+      .sourcefish/repo.json, or c.
+    required: false
+    default: ''
+  working-directory:
+    description: 'Directory to index from (must be inside the git repository).'
+    required: false
+    default: '.'
+  system:
+    description: 'Set to true to collect system-wide dependencies.'
+    required: false
+    default: 'false'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Install uv
+      # setup-uv has no tags for major versions
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: false
+
+    - name: Index with SourceFish
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      # Values reach the script through the environment: a branch's name is up
+      # to whoever opens the pull request.
+      env:
+        SOURCEFISH_TOKEN: ${{ inputs.token }}
+        ACTION_PATH: ${{ github.action_path }}
+        REPO_ID: ${{ inputs.repo-id }}
+        PARSE_LANG: ${{ inputs.lang }}
+        INDEX_SYSTEM: ${{ inputs.system }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        PR_BASE: ${{ github.event.pull_request.base.ref }}
+        PR_FROM_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+      run: |
+        if [ "$GITHUB_EVENT_NAME" = pull_request_target ]; then
+          echo "::error::Run this action on pull_request: pull_request_target checks out the base branch, and gives your secrets to code from forks."
+          exit 1
+        fi
+        if [ -z "$SOURCEFISH_TOKEN" ]; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+             { [ "$PR_FROM_FORK" = true ] || [ "$GITHUB_ACTOR" = 'dependabot[bot]' ]; }; then
+            echo "::notice::Not indexed: GitHub gives no secrets to pull requests from forks and Dependabot."
+            exit 0
+          fi
+          echo "::error::The token input is empty: is the secret set in this repository?"
+          exit 1
+        fi
+
+        args=(index)
+        if [ -n "$REPO_ID" ]; then args+=(--repo-id "$REPO_ID"); fi
+        if [ -n "$PARSE_LANG" ]; then args+=(--lang "$PARSE_LANG"); fi
+        if [ "$INDEX_SYSTEM" = true ]; then args+=(--system); fi
+        if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          args+=(--pr "pr-$PR_NUMBER" --base "$PR_BASE")
+        fi
+        uvx --from "$ACTION_PATH" sourcefish "${args[@]}"

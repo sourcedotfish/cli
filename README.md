@@ -121,9 +121,87 @@ token instead.
     sourcefish bind my-repo --token-path /path/to/token
     sourcefish index --token-path /path/to/token
     ```
+    Or put the token itself in the environment variable `SOURCEFISH_TOKEN`.
+
     A fresh checkout, such as a CI build's, is not bound to a repository:
     run `sourcefish bind` in it as above, pass `--repo-id` to
     `sourcefish index`, or commit `.sourcefish/repo.json`.
+
+To index a pull request, name it and the branch it is to be merged into:
+
+```bash
+sourcefish index --pr pr-12 --base main
+```
+
+SourceFish compares it with the latest build of that branch and shows what it
+changes.  The branch has to be indexed first, and builds of pull requests have to
+be enabled for your account.
+
+
+GitHub Actions
+==============
+
+This repository is also a GitHub action, which indexes your branches and pull
+requests as they change.
+
+1.  Create an access token as above and add it to your GitHub repository as a
+    secret named `SOURCEFISH_TOKEN`.
+2.  Commit `.sourcefish/repo.json`, which `sourcefish init` or `sourcefish bind`
+    made, or give the action the repository's id and language as inputs.
+3.  Add a workflow, e.g. `.github/workflows/sourcefish.yml`:
+
+    ```yaml
+    name: SourceFish
+    on:
+      push:
+        branches: [main]
+      pull_request:
+        branches: [main]
+
+    permissions:
+      contents: read
+
+    # a new push to a pull request replaces the run of the one before
+    concurrency:
+      group: sourcefish-${{ github.ref }}
+      cancel-in-progress: true
+
+    jobs:
+      index:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v7
+          # prepare your language here (see below), then:
+          - uses: sourcedotfish/cli@v2
+            with:
+              token: ${{ secrets.SOURCEFISH_TOKEN }}
+    ```
+
+A pull request is indexed as `pr-` and its number, such as `pr-12`, and
+compared with the latest build of the branch it goes into, so have the workflow
+index that branch too.  What is indexed is what GitHub checks out: the pull
+request merged into the branch.
+
+Pull requests from forks and from Dependabot are passed over, as GitHub gives
+them no secrets.  Do not use `pull_request_target` to get around that: it would
+give the token to code you have not reviewed.
+
+| Input               | Meaning                                                              |
+| ------------------- | -------------------------------------------------------------------- |
+| `token`             | Required: the access token.                                          |
+| `repo-id`           | The SourceFish repository.  Default: the one in `.sourcefish/repo.json`. |
+| `lang`              | `c`, `c++`, `go` or `python`.  Default: that of `.sourcefish/repo.json`, or `c`. |
+| `working-directory` | Directory to index from.  Default: the root of the checkout.         |
+| `system`            | `true` to collect system-wide dependencies.                          |
+
+The action brings its own Python and the client.  Prepare the rest in the steps
+before it:
+
+*   **C/C++**: generate `compile_commands.json`, anywhere in the checkout, and
+    leave the libraries' headers installed.
+*   **Go**: `actions/setup-go`, then `go mod download`.
+*   **Python**: install your project's dependencies into `.venv` in the
+    repository's root, or activate their virtualenv through `VIRTUAL_ENV`.
 
 
 Using SourceFish from Claude Code
