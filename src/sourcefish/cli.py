@@ -199,7 +199,7 @@ def index(args, cwd):
         blob_size = tarball_path.stat().st_size
         intent = create_build_request(
             token, repo_id, branch, meta, blob_size,
-            base_branch=args.base)
+            base_branch=args.base, github=github.commit_to_report())
         jobs_page_url = intent.get('jobsPageUrl')
 
         print('uploading')
