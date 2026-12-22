@@ -31,6 +31,12 @@ inputs:
     description: 'Set to true to collect system-wide dependencies.'
     required: false
     default: 'false'
+  wait:
+    description: >
+      Set to false to end the step once the code is sent. By default it waits
+      for the code to be indexed, and fails if that does.
+    required: false
+    default: 'true'
 
 runs:
   using: 'composite'
@@ -52,6 +58,7 @@ runs:
         REPO_ID: ${{ inputs.repo-id }}
         PARSE_LANG: ${{ inputs.lang }}
         INDEX_SYSTEM: ${{ inputs.system }}
+        WAIT: ${{ inputs.wait }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         PR_BASE: ${{ github.event.pull_request.base.ref }}
         PR_FROM_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
@@ -74,6 +81,7 @@ runs:
         if [ -n "$REPO_ID" ]; then args+=(--repo-id "$REPO_ID"); fi
         if [ -n "$PARSE_LANG" ]; then args+=(--lang "$PARSE_LANG"); fi
         if [ "$INDEX_SYSTEM" = true ]; then args+=(--system); fi
+        if [ "$WAIT" = false ]; then args+=(--nowait); fi
         if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
           args+=(--pr "pr-$PR_NUMBER" --base "$PR_BASE")
         fi

@@ -239,6 +239,54 @@ def test_commit_to_report_the_status_on(
     assert len(mock_authserver.uploaded) == 1
 
 
+WAITING = {'state': 'waiting', 'status': 'Waiting for a builder'}
+INDEXING = {'state': 'running', 'status': 'Indexing'}
+
+
+@pytest.fixture
+def index_once(mock_authserver, monkeypatch, tmp_path):
+    monkeypatch.setenv('SOURCEFISH_UPLOAD_API', mock_authserver.location)
+    monkeypatch.setenv('SOURCEFISH_APP_URL', 'https://app')
+    monkeypatch.setenv('SOURCEFISH_TOKEN', 'testtoken')
+    monkeypatch.setattr('sourcefish.waiting.POLL_INTERVAL_S', 0)
+    init_repo(tmp_path / 'repo', lang='python')
+    mock_authserver.expected_build_request = BUILD_REQUESTS['python']
+
+    def run(*args):
+        main(['-C', str(tmp_path / 'repo'), 'index', '--repo-id', 'test_repo_id', '-l', 'python', *args])
+    return run
+
+
+def test_index_waits_for_the_build(mock_authserver, index_once, capsys):
+    mock_authserver.build_states = [
+        WAITING, 404, INDEXING, 500, 401, INDEXING, {'state': 'ready', 'status': 'Ready'}]
+    index_once()
+    out = capsys.readouterr().out
+    assert mock_authserver.build_states == []
+    assert out.count('  Waiting for a builder\n') == out.count('  Indexing\n') == 1
+    assert out.endswith('Indexed: <https://app/maps/local/r1/pr%2F1/b1>\n')
+
+
+def test_index_fails_with_the_build(mock_authserver, index_once):
+    mock_authserver.build_states = [INDEXING, {'state': 'failed', 'status': 'Indexing error'}]
+    with pytest.raises(SystemExit, match='Indexing failed: Indexing error. See <https://app/jobs>.'):
+        index_once()
+
+
+def test_index_gives_up_on_a_silent_api(mock_authserver, index_once, monkeypatch):
+    monkeypatch.setattr('sourcefish.waiting.MAX_SILENCE_S', 0)
+    mock_authserver.build_states = [INDEXING, 404]
+    with pytest.raises(SystemExit, match='Gave up waiting'):
+        index_once()
+
+
+def test_index_nowait(mock_authserver, index_once, capsys):
+    mock_authserver.build_states = [INDEXING]
+    index_once('--nowait')
+    assert mock_authserver.build_states == [INDEXING]
+    assert 'Indexing will begin shortly' in capsys.readouterr().out
+
+
 def test_upload_token_from_env(mock_authserver, monkeypatch, tmp_path):
     monkeypatch.setenv('SOURCEFISH_UPLOAD_API', mock_authserver.location)
     monkeypatch.setenv('SOURCEFISH_TOKEN', 'testtoken\n')
@@ -932,6 +980,7 @@ def test_init_refused_for_its_fields(api, tmp_path):
 
 class ApiMock:
     def __init__(self):
+        self.build_states = []
         self.upload_intent_created = False
         self.uploaded = []
         self.len = None
@@ -986,7 +1035,19 @@ def mock_authserver():
                 'x-some-header': 'foo',
             }
         }
+        if api.build_states:
+            response['build_request_id'] = 'q1'
+            response['jobsPageUrl'] = 'https://app/jobs'
         return response, 200, {'Content-Type': 'text/plain'}
+
+    @app.route('/build-request/q1', methods=['GET'])
+    def build_request_state():
+        assert request.authorization.token in TOKENS
+        assert api.uploaded
+        state = api.build_states.pop(0)
+        if isinstance(state, int):
+            return 'no', state
+        return {'repo_id': 'r1', 'branch': 'pr/1', 'build_id': 'b1', **state}
 
     @app.route('/upload', methods=['PUT'])
     def upload():

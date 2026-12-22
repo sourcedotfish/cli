@@ -116,6 +116,12 @@ def create_build_request(token, repo_id, branch, meta, blob_size, base_branch=No
     return _request('POST', '/build-request', token, json=body)
 
 
+def build_request_state(request_id, token):
+    '''How a build request is doing: its `state` (waiting, running, ready or
+    failed), `status` in words, `repo_id`, `branch` and `build_id`.'''
+    return _request('GET', f'/build-request/{request_id}', token, timeout=15)
+
+
 def list_repos(token):
     '''The repositories the user owns.'''
     return _request('GET', '/repos', token, params={'f': 'owned'})
