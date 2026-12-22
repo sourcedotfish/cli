@@ -60,3 +60,15 @@ def pull_request() -> dict | None:
     except (KeyError, OSError, ValueError, TypeError, AttributeError):
         return None    # the code can be indexed without them
     return {k: v for k, v in details.items() if v} or None
+
+
+def add_to_summary(text: str, link: str, url: str | None):
+    '''Shows how the indexing went on the page of the workflow run.'''
+    path = os.environ.get('GITHUB_STEP_SUMMARY')
+    if not path:
+        return
+    try:
+        with open(path, 'a', encoding='utf-8') as f:
+            f.write(f'**SourceFish:** {text}' + (f' [{link}]({url})' if url else '') + '\n')
+    except OSError:
+        pass

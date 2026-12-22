@@ -257,7 +257,8 @@ def index_once(mock_authserver, monkeypatch, tmp_path):
     return run
 
 
-def test_index_waits_for_the_build(mock_authserver, index_once, capsys):
+def test_index_waits_for_the_build(mock_authserver, index_once, capsys, monkeypatch, tmp_path):
+    monkeypatch.setenv('GITHUB_STEP_SUMMARY', str(tmp_path / 'summary'))
     mock_authserver.build_states = [
         WAITING, 404, INDEXING, 500, 401, INDEXING, {'state': 'ready', 'status': 'Ready'}]
     index_once()
@@ -265,11 +266,13 @@ def test_index_waits_for_the_build(mock_authserver, index_once, capsys):
     assert mock_authserver.build_states == []
     assert out.count('  Waiting for a builder\n') == out.count('  Indexing\n') == 1
     assert out.endswith('Indexed: <https://app/maps/local/r1/pr%2F1/b1>\n')
+    assert (tmp_path / 'summary').read_text() == (
+        '**SourceFish:** The code is indexed. [Open the map](https://app/maps/local/r1/pr%2F1/b1)\n')
 
 
 def test_index_fails_with_the_build(mock_authserver, index_once):
     mock_authserver.build_states = [INDEXING, {'state': 'failed', 'status': 'Indexing error'}]
-    with pytest.raises(SystemExit, match='Indexing failed: Indexing error. See <https://app/jobs>.'):
+    with pytest.raises(SystemExit, match=r'Indexing failed: Indexing error. See <https://app/jobs\?build=b1>.'):
         index_once()
 
 

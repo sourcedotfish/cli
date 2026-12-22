@@ -5,6 +5,7 @@ import time
 
 import requests
 
+from . import github
 from .api_client import ApiError, InvalidToken, TokenError, auth, build_request_state
 from .endpoints import app_url
 
@@ -43,10 +44,17 @@ def wait_for_build(request_id: str, token: str, token_path: Path | None, jobs_pa
 
             if build:
                 if build['state'] == 'failed':
+                    if jobs_page_url:
+                        # the page opens at this build
+                        jobs_page_url += f"?build={build['build_id']}"
+                        at = f' See <{jobs_page_url}>.'
+                    github.add_to_summary(f"Indexing failed: {build['status']}.", 'Build status', jobs_page_url)
                     raise SystemExit(f"Indexing failed: {build['status']}.{at}")
                 if build['state'] == 'ready':
                     branch = quote(build['branch'], safe='')
-                    print(f"Indexed: <{app_url()}/maps/local/{build['repo_id']}/{branch}/{build['build_id']}>")
+                    map_url = f"{app_url()}/maps/local/{build['repo_id']}/{branch}/{build['build_id']}"
+                    print(f'Indexed: <{map_url}>')
+                    github.add_to_summary('The code is indexed.', 'Open the map', map_url)
                     return
                 if build['status'] != shown:
                     shown = build['status']
