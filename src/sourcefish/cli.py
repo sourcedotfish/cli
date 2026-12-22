@@ -20,7 +20,7 @@ from .binding import find_root, read_binding
 from .claude_code import mcp_headers, setup_claude
 from .endpoints import DEFAULT_MCP_URL, app_url, use_endpoints_of
 from .git import has_changes, list_repo_files, get_sha, get_commit_message, get_branch
-from . import c, go, python
+from . import c, github, go, python
 from .files import add_path_to_archive
 from .repos import bind, init, status
 from .signin import SignInRejected, credentials_path, login, signed_in
@@ -191,6 +191,8 @@ def index(args, cwd):
             'repo_root': str(repo_root),
             'index_system': args.system,
         }
+        if args.pr and (details := github.pull_request()):
+            meta['pull_request'] = details
         lang.add_to_meta(meta)
 
         print('registering build request')
