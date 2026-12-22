@@ -29,22 +29,11 @@ import webbrowser
 import requests
 from platformdirs import user_config_path
 
+from .endpoints import DEFAULT_API_URL, DEFAULT_APP_URL, api_url
 
-DEFAULT_APP_URL = 'https://app.source.fish'
-DEFAULT_API_URL = 'https://maps.source.fish'
 
 CLIENT_ID = 'sourcefish-cli'
 SCOPE = 'repos code:upload code:read offline_access'
-
-
-def app_url() -> str:
-    '''The web app to sign in through.'''
-    return (os.environ.get('SOURCEFISH_APP_URL') or DEFAULT_APP_URL).rstrip('/')
-
-
-def api_url() -> str:
-    '''The SourceFish API, which is also where its authorization server is.'''
-    return os.environ.get('SOURCEFISH_UPLOAD_API', DEFAULT_API_URL).rstrip('/')
 
 
 def issuer() -> str:
@@ -60,16 +49,17 @@ def server_metadata(issuer: str) -> dict:
     return response.json()
 
 
-def config_file(name: str, app: str) -> Path:
-    '''A file of the user's configuration, kept apart for each web app but the default one.'''
-    if app != DEFAULT_APP_URL:
+def config_file(name: str, app: str, api: str) -> Path:
+    '''A file of the user's configuration, kept apart for each web app and API but the default ones.'''
+    if (app, api) != (DEFAULT_APP_URL, DEFAULT_API_URL):
         stem, dot, ext = name.partition('.')
-        name = f"{stem}-{re.sub(r'[^A-Za-z0-9]+', '-', urlparse(app).netloc).strip('-')}{dot}{ext}"
+        hosts = f'{urlparse(app).netloc}-{urlparse(api).netloc}'
+        name = f"{stem}-{re.sub(r'[^A-Za-z0-9]+', '-', hosts).strip('-')}{dot}{ext}"
     return user_config_path('SourceFish') / name
 
 
 def credentials_path(app: str) -> Path:
-    return Path(os.environ.get('SOURCEFISH_CLI_CREDENTIALS') or config_file('credentials.json', app))
+    return Path(os.environ.get('SOURCEFISH_CLI_CREDENTIALS') or config_file('credentials.json', app, api_url()))
 
 
 def jwt_claims(token: str) -> dict:
@@ -205,8 +195,9 @@ class Credentials:
 
 
 def signed_in(app: str) -> Credentials | None:
-    '''The stored sign-in to `app`, if there is one.'''
-    return Credentials.load(credentials_path(app))
+    '''The stored sign-in to `app`, if there is one the API in use issued: no other is sent to it.'''
+    creds = Credentials.load(credentials_path(app))
+    return creds if creds is not None and creds.issuer == issuer() else None
 
 
 PAGE = '''<!DOCTYPE html><html><head><meta charset="utf-8"><title>SourceFish</title></head>

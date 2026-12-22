@@ -7,6 +7,7 @@ from flask import Flask
 import pytest
 
 from sourcefish import signin
+from sourcefish.endpoints import DEFAULT_API_URL, DEFAULT_APP_URL
 from sourcefish.signin import Credentials, SignInRejected, config_file, login
 
 from oauth_fake import ACCESS_TOKEN, AuthServer
@@ -106,9 +107,18 @@ def test_an_unreadable_sign_in_is_none(tmp_path):
     assert Credentials.load(path) is None
 
 
-def test_each_web_app_has_its_own_files(monkeypatch):
-    default = config_file('credentials.json', signin.DEFAULT_APP_URL)
-    dev = config_file('credentials.json', 'http://localhost:13660')
+def test_a_sign_in_is_not_sent_to_another_api(tmp_path, monkeypatch, auth_server):
+    expired(tmp_path, auth_server)
+    assert signin.signed_in('http://localhost:3000') is not None
+    monkeypatch.setenv('SOURCEFISH_UPLOAD_API', 'http://localhost:1')
+    assert signin.signed_in('http://localhost:3000') is None
+
+
+def test_each_web_app_and_api_has_its_own_files():
+    default = config_file('credentials.json', DEFAULT_APP_URL, DEFAULT_API_URL)
+    other_api = config_file('credentials.json', DEFAULT_APP_URL, 'http://localhost:13661')
+    dev = config_file('credentials.json', 'http://localhost:13660', 'http://localhost:13661')
     assert default.name == 'credentials.json'
-    assert dev.name == 'credentials-localhost-13660.json'
+    assert dev.name == 'credentials-localhost-13660-localhost-13661.json'
+    assert other_api.name == 'credentials-app-source-fish-localhost-13661.json'
     assert dev.parent == default.parent
