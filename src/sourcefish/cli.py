@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import logging
+import os
 import sys
 import tarfile
 
@@ -60,6 +61,10 @@ def describe_api_error(error: ApiError, token_path: Path | None) -> str:
             lines.append(
                 f'The access token in {token_path} {problem}. Make a new one under Apps and '
                 f'tokens ({app_url()}/apps-and-tokens), or leave out --token-path to use your sign-in.')
+        elif os.environ.get('SOURCEFISH_TOKEN', '').strip():
+            lines.append(
+                f'The access token in SOURCEFISH_TOKEN {problem}. Make a new one under Apps and '
+                f'tokens ({app_url()}/apps-and-tokens), or unset it to use your sign-in.')
         else:
             lines.append(f'Your sign-in {problem}. Run `sourcefish login --force` to sign in again.')
     return '\n'.join(lines)
@@ -239,7 +244,8 @@ def sign_out(args, cwd):
 
 TOKEN_PATH_HELP = (
     'file with an access token (made in the web app, under Apps and tokens) to '
-    'use instead of your sign-in, as in CI')
+    'use instead of your sign-in, as in CI (or put the token itself in '
+    '$SOURCEFISH_TOKEN)')
 
 parser = ArgumentParser()
 parser.add_argument('-C', type=Path, help='execute in a directory', metavar='PARSEDIR')

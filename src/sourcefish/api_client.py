@@ -7,6 +7,7 @@ problem, it is a TokenError: InvalidToken or InsufficientScope.
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
+import os
 import re
 
 import requests
@@ -166,10 +167,15 @@ def find_commit(repo_id: str, commit: str, token: str | None = None) -> tuple[st
 
 def auth(token_path: Path | None) -> str:
     '''What to authorize API requests with: the access token in `token_path`
-    if given, else the user's sign-in (signing in if need be).'''
+    if given, or in $SOURCEFISH_TOKEN, else the user's sign-in (signing in if
+    need be).'''
     if token_path:
         print(f'reading token from {token_path}')
         return token_path.read_text().strip()
+    env_token = os.environ.get('SOURCEFISH_TOKEN', '').strip()
+    if env_token:
+        print('using the token in SOURCEFISH_TOKEN')
+        return env_token
     app = app_url()
     creds = signed_in(app)
     if creds is not None:
