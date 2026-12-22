@@ -24,6 +24,7 @@ from . import c, github, go, python
 from .files import add_path_to_archive
 from .repos import bind, init, status
 from .signin import SignInRejected, credentials_path, login, signed_in
+from .waiting import wait_for_build
 
 
 def main(argv=None):
@@ -207,7 +208,9 @@ def index(args, cwd):
             resp = requests.put(intent['url'], data=f, headers=intent['extensionHeaders'])
         resp.raise_for_status()
 
-    if jobs_page_url:
+    if not args.nowait and intent.get('build_request_id'):
+        wait_for_build(intent['build_request_id'], token, args.token_path, jobs_page_url)
+    elif jobs_page_url:
         print(f'Indexing will begin shortly. You can track build status at <{jobs_page_url}>.')
 
 
@@ -349,6 +352,10 @@ sp.add_argument(
     '--force',
     action='store_true',
     help='index the current commit even if the branch has it indexed already')
+sp.add_argument(
+    '--nowait',
+    action='store_true',
+    help='exit once the code is sent, without waiting for it to be indexed')
 
 sp = subparsers.add_parser(
     'status',

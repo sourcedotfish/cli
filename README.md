@@ -88,7 +88,9 @@ one in the directory you run it in, or nearest above it, counts.  For Go and
 Python we will scan the repo for modules, package parse results and send the
 code for indexing.
 
-Once the upload finishes, indexing will start.
+Once the upload finishes, indexing starts.  The command waits for it, says how
+it goes and ends with the address of the code's map, or with an error if
+indexing fails.  With `--nowait` it ends when the code is sent.
 
 `sourcefish index` parses the language the repository was registered with;
 `-l c`, `-l go` or `-l python` overrides it.  With `--repo-id ID` it indexes
@@ -201,6 +203,7 @@ give the token to code you have not reviewed.
 | `lang`              | `c`, `c++`, `go` or `python`.  Default: that of `.sourcefish/repo.json`, or `c`. |
 | `working-directory` | Directory to index from.  Default: the root of the checkout.         |
 | `system`            | `true` to collect system-wide dependencies.                          |
+| `wait`              | `false` to end the step once the code is sent.  Default: wait until it is indexed, and fail if that fails.  Waiting takes up the runner. |
 
 The action brings its own Python and the client.  Prepare the rest in the steps
 before it:
