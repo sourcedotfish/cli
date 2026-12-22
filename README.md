@@ -180,7 +180,9 @@ requests as they change.
 A pull request is indexed as `pr-` and its number, such as `pr-12`, and
 compared with the latest build of the branch it goes into, so have the workflow
 index that branch too.  What is indexed is what GitHub checks out: the pull
-request merged into the branch.
+request merged into the branch.  The pull request's title, author and
+description are sent along, as they are when the workflow starts, and shown
+with its changes.
 
 Pull requests from forks and from Dependabot are passed over, as GitHub gives
 them no secrets.  Do not use `pull_request_target` to get around that: it would

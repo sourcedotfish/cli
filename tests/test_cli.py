@@ -151,6 +151,59 @@ def test_upload_pull_request(mock_authserver, monkeypatch, tmp_path):
     assert len(mock_authserver.uploaded) == 1
 
 
+PULL_REQUEST_EVENT = {
+    'action': 'opened',
+    'number': 12,
+    'pull_request': {
+        'number': 12,
+        'title': 'Serve faster',
+        'user': {'login': 'octocat', 'id': 1},
+        'body': 'Caches the **routes**.\r\n\r\nFixes #7 — naïvely',
+        'html_url': 'https://github.com/o/r/pull/12',
+        'base': {'ref': 'main'},
+    },
+}
+
+
+@pytest.mark.parametrize('event_name,event,expected', [
+    ('pull_request', PULL_REQUEST_EVENT, {
+        'number': 12,
+        'title': 'Serve faster',
+        'author': 'octocat',
+        'description': 'Caches the **routes**.\r\n\r\nFixes #7 — naïvely',
+        'url': 'https://github.com/o/r/pull/12',
+    }),
+    # no description, and the author's account deleted
+    ('pull_request', {'pull_request': {'number': 12, 'title': 'Serve faster', 'user': None, 'body': None}},
+     {'number': 12, 'title': 'Serve faster'}),
+    ('push', {'ref': 'refs/heads/main'}, None),
+    ('pull_request', None, None),
+])
+def test_pull_request_details_from_github(
+        mock_authserver, monkeypatch, tmp_path, event_name, event, expected):
+    monkeypatch.setenv('SOURCEFISH_UPLOAD_API', mock_authserver.location)
+    monkeypatch.setenv('SOURCEFISH_TOKEN', 'testtoken')
+    monkeypatch.setenv('GITHUB_EVENT_NAME', event_name)
+    monkeypatch.setenv('GITHUB_EVENT_PATH', str(tmp_path / 'event.json'))
+    if event is not None:
+        (tmp_path / 'event.json').write_text(json.dumps(event, ensure_ascii=False), encoding='utf-8')
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+
+    request = BUILD_REQUESTS['python']
+    mock_authserver.expected_build_request = {
+        **request,
+        'branch': 'pr-12',
+        'base_branch': 'main',
+        'meta': {**request['meta'], **({'pull_request': expected} if expected else {})},
+    }
+
+    main(['-C', str(repo_path), 'index', '--repo-id', 'test_repo_id', '-l', 'python',
+          '--pr', 'pr-12', '--base', 'main'])
+
+    assert len(mock_authserver.uploaded) == 1
+
+
 def test_upload_token_from_env(mock_authserver, monkeypatch, tmp_path):
     monkeypatch.setenv('SOURCEFISH_UPLOAD_API', mock_authserver.location)
     monkeypatch.setenv('SOURCEFISH_TOKEN', 'testtoken\n')
