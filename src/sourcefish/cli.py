@@ -14,11 +14,11 @@ import tarfile
 import requests
 import tqdm
 
-from .api_client import ApiError, InsufficientScope, TokenError, auth, create_build_request
+from .api_client import ApiError, InsufficientScope, TokenError, auth, create_build_request, latest_build
 from .binding import find_root, read_binding
 from .claude_code import mcp_headers, setup_claude
 from .endpoints import DEFAULT_MCP_URL, app_url, use_endpoints_of
-from .git import list_repo_files, get_sha, get_commit_message, get_branch
+from .git import has_changes, list_repo_files, get_sha, get_commit_message, get_branch
 from . import c, go, python
 from .files import add_path_to_archive
 from .repos import bind, init, status
@@ -79,6 +79,18 @@ class Package:
     token: str | None
 
 
+def is_indexed(repo_root: Path, repo_id: str, branch: str, base: str | None, token: str) -> bool:
+    '''Whether the latest build of `branch` is of the checkout as it is.'''
+    if has_changes(repo_root):
+        return False    # the changes would be sent too
+    try:
+        build = latest_build(repo_id, branch, token)
+    except (ApiError, requests.RequestException):
+        return False    # an access token may allow uploading only
+    return (build is not None and build.get('commit') == get_sha(repo_root)
+            and (build.get('base_branch') or None) == base)
+
+
 def index(args, cwd):
     if bool(args.pr) != bool(args.base):
         index_parser.error('--pr and --base go together')
@@ -113,6 +125,10 @@ def index(args, cwd):
     token = None
     if not args.tarball_only:
         token = auth(args.token_path)
+        if not (args.force or args.system) and is_indexed(repo_root, repo_id, branch, args.base, token):
+            print(f'The current commit is indexed already, as branch {branch}: nothing to send. '
+                  'Use --force to index it again.')
+            return
 
     if lang_name == 'go':
         lang = go.Lang()
@@ -321,6 +337,10 @@ sp.add_argument(
     metavar='BASE-BRANCH',
     help='the branch the pull request is to be merged into: the build '
          'starts from the latest build of that branch and is compared with it')
+sp.add_argument(
+    '--force',
+    action='store_true',
+    help='index the current commit even if the branch has it indexed already')
 
 sp = subparsers.add_parser(
     'status',

@@ -8,7 +8,7 @@ import re
 
 import requests
 
-from .api_client import api_get, auth, create_repo, list_repos
+from .api_client import api_get, auth, create_repo, find_commit, latest_build, list_repos
 from .binding import find_bound_root, find_root, read_binding, write_binding
 from .c import compile_databases
 from .claude_code import without_credentials
@@ -204,6 +204,10 @@ def status(args, cwd):
             behind = indexed.get('commits_behind')
             where = ('the current commit' if indexed['commit'] == info['commit']
                      else f'{behind} commits behind' if behind else 'another commit')
+            if indexed['branch'] != info['branch']:
+                where += f", as branch {indexed['branch']}"
+            if indexed['base_branch']:
+                where += f" (pull request into {indexed['base_branch']})"
             print(f"Indexed: {indexed['commit'][:12]} \"{indexed['commit_message']}\", {where}")
     print('Languages:', ', '.join(f'{lang} {n}' for lang, n in info['languages'].items()) or 'none found')
     if 'compilation_databases' in info:
@@ -257,17 +261,19 @@ def checkout_status(cwd) -> dict:
             token = creds.token() if creds else None
         except (SignInRejected, requests.RequestException):
             token = None
-        builds = api_get(
-            f"/repos/{quote(binding['id'], safe='')}/branches/{quote(info['branch'], safe='')}/builds",
-            token)
-        if builds is None and api_get(f"/repos/{quote(binding['id'], safe='')}", token) is None:
+        branch, latest = info['branch'], latest_build(binding['id'], info['branch'], token)
+        if commit and (latest is None or latest.get('commit') != commit):
+            # the commit may be there under another name, as a pull request's is
+            branch, latest = find_commit(binding['id'], commit, token) or (branch, latest)
+        if latest is None and api_get(f"/repos/{quote(binding['id'], safe='')}", token) is None:
             info['repository_missing'] = True
             steps.append(
                 f"The bound repository {binding['id']} is gone, or not visible to you: bind "
                 'another with `sourcefish bind`, or register one with `sourcefish init`.')
-        elif builds:
-            latest = builds[0]
+        elif latest:
             info['indexed'] = indexed = {
+                'branch': branch,
+                'base_branch': latest.get('base_branch'),
                 'build': latest['id'],
                 'commit': latest.get('commit') or '',
                 'commit_message': (latest.get('commit_message') or '').strip().split('\n')[0],
@@ -275,6 +281,10 @@ def checkout_status(cwd) -> dict:
             }
             if indexed['commit'] != commit:
                 steps.append('The current commit is not indexed: `sourcefish index` sends it.')
+            elif branch != info['branch']:
+                steps.append(
+                    f'The current commit is indexed already, as branch {branch}: select that '
+                    'branch in SourceFish. There is no need to index it again.')
         else:
             steps.append(
                 f"Nothing of branch {info['branch']} is indexed: `sourcefish index` sends it. "

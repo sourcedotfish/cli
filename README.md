@@ -95,8 +95,13 @@ Once the upload finishes, indexing will start.
 into another of your repositories than the bound one.  `sourcefish upload`, the
 command's previous name, still works.
 
+If the branch, or the pull request named with `--pr`, has the current commit
+indexed already, there is nothing to send and the command says so.  `--force`
+indexes it again, e.g. after installing dependencies that were missing.
+
 `sourcefish status` shows which repository the checkout is bound to, whether
-its current commit is indexed, and what to do next (`--json` for scripts).
+its current commit is indexed, under this branch or another one, and what to do
+next (`--json` for scripts).
 
 
 Non-interactive authentication

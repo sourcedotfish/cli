@@ -29,6 +29,11 @@ def get_sha(dir) -> str:
     return check_output(['git', 'rev-parse', 'HEAD'], cwd=dir, text=True).strip()
 
 
+def has_changes(dir) -> bool:
+    '''Whether tracked files differ from the commit checked out.'''
+    return bool(check_output(['git', 'status', '--porcelain', '--untracked-files=no'], cwd=dir))
+
+
 def get_commit_message(dir) -> str:
     return check_output(['git', 'log', '-1', r'--format=%B'], cwd=dir, text=True)
 

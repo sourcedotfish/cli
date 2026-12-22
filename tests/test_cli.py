@@ -595,7 +595,7 @@ def test_status_of_a_bound_checkout(api, tmp_path, capsys):
     old = head(repo_path)
     api.builds['r1']['main'] = [{'id': 'b1', 'commit': old, 'commit_message': 'initial commit\n\n'}]
     info = status_json(repo_path, capsys)
-    assert info['indexed'] == {'build': 'b1', 'commit': old, 'commit_message': 'initial commit',
+    assert info['indexed'] == {'branch': 'main', 'base_branch': None, 'build': 'b1', 'commit': old, 'commit_message': 'initial commit',
                                'commits_behind': 0}
     assert not any('sourcefish index' in step for step in info['next_steps'])
 
@@ -610,6 +610,53 @@ def test_status_of_a_bound_checkout(api, tmp_path, capsys):
     out = capsys.readouterr().out
     assert 'Repository: one (r1) [python]' in out
     assert 'Indexed: ' + old[:12] + ' "initial commit", 1 commits behind' in out
+
+
+def test_status_of_a_commit_indexed_under_another_branch(api, tmp_path, capsys):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    bound(repo_path)
+    check_call(['git', '-C', repo_path, 'checkout', '-qb', 'pr-12-merge'])
+    api.refusals['GET /repos/r1/branches/broken/builds'] = ({'error': 'oops'}, 500)
+    api.builds = {'r1': {
+        'broken': [],
+        'main': [{'id': 'b1', 'commit': 'a' * 40}],
+        'pr-12': [{'id': 'b2', 'commit': head(repo_path), 'base_branch': 'main',
+                   'commit_message': 'initial commit'}],
+    }}
+
+    info = status_json(repo_path, capsys)
+    assert (info['indexed']['branch'], info['indexed']['build']) == ('pr-12', 'b2')
+    assert info['next_steps'][0].startswith('The current commit is indexed already, as branch pr-12:')
+    assert not any('`sourcefish index`' in step for step in info['next_steps'])
+
+    main(['-C', str(repo_path), 'status'])
+    assert ', the current commit, as branch pr-12 (pull request into main)' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('args, change, sent', [
+    (['--pr', 'pr-12', '--base', 'main'], False, False),
+    (['--pr', 'pr-12', '--base', 'main', '--force'], False, True),
+    (['--pr', 'pr-12', '--base', 'main'], True, True),
+    (['--pr', 'pr-12', '--base', 'release'], False, True),
+    ([], False, True),      # main does not have the commit, as after merging the pull request
+])
+def test_index_of_an_indexed_commit(api, tmp_path, capsys, args, change, sent):
+    repo_path = tmp_path / 'repo'
+    init_repo(repo_path, lang='python')
+    bound(repo_path)
+    api.builds = {'r1': {
+        'main': [{'id': 'b1', 'commit': 'a' * 40}],
+        'pr-12': [{'id': 'b2', 'commit': head(repo_path), 'base_branch': 'main'}],
+    }}
+    api.expected_build_request = ANY
+    if change:
+        (repo_path / 'example.py').write_text('x = 2\n')
+
+    run(repo_path, 'index', *args)
+
+    assert len(api.uploaded) == sent
+    assert ('indexed already, as branch pr-12' in capsys.readouterr().out) == (not sent)
 
 
 def test_status_of_a_checkout_bound_to_a_lost_repository(api, tmp_path, capsys):
@@ -852,6 +899,12 @@ def mock_authserver():
         if repo_id not in api.builds:
             return 'Repo does not exist', 404
         return {'id': repo_id}
+
+    @app.route('/repos/<repo_id>/branches', methods=['GET'])
+    def list_branches(repo_id):
+        if repo_id not in api.builds:
+            return 'Repo not found', 404
+        return [{'id': branch} for branch in api.builds[repo_id]]
 
     @app.route('/repos/<repo_id>/branches/<branch>/builds', methods=['GET'])
     def list_builds(repo_id, branch):

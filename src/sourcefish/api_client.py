@@ -4,7 +4,9 @@ An error answer is raised as an ApiError. Where the API says, with a
 `WWW-Authenticate: Bearer` challenge (RFC 6750), that the token is the
 problem, it is a TokenError: InvalidToken or InsufficientScope.
 '''
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import quote
 import re
 
 import requests
@@ -132,6 +134,34 @@ def api_get(path: str, token: str | None = None):
             response.status_code == 403 and not isinstance(error, TokenError)):
         return None
     raise error
+
+
+def latest_build(repo_id: str, branch: str, token: str | None = None) -> dict | None:
+    '''The latest finished build of a branch; None without one.'''
+    builds = api_get(f"/repos/{quote(repo_id, safe='')}/branches/{quote(branch, safe='')}/builds", token)
+    return builds[0] if builds else None
+
+
+def find_commit(repo_id: str, commit: str, token: str | None = None) -> tuple[str, dict] | None:
+    '''A branch whose latest build is of `commit`, and that build. Pull
+    requests are branches too, named by who indexed them. A branch that cannot
+    be read is passed over.'''
+    def latest(branch):
+        try:
+            return latest_build(repo_id, branch, token)
+        except (ApiError, requests.RequestException):
+            return None
+
+    try:
+        branches = api_get(f"/repos/{quote(repo_id, safe='')}/branches", token) or []
+    except (ApiError, requests.RequestException):
+        return None
+    names = [b['id'] for b in branches]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for name, build in zip(names, pool.map(latest, names)):
+            if build and build.get('commit') == commit:
+                return name, build
+    return None
 
 
 def auth(token_path: Path | None) -> str:
