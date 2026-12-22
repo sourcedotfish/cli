@@ -162,7 +162,6 @@ requests as they change.
 
     permissions:
       contents: read
-      id-token: write   # for the indexing status, see below
 
     # a new push to a pull request replaces the run of the one before
     concurrency:
@@ -186,11 +185,6 @@ index that branch too.  What is indexed is what GitHub checks out: the pull
 request merged into the branch.  The pull request's title, author and
 description are sent along, as they are when the workflow starts, and shown
 with its changes.
-
-To see the indexing status with the commit's other checks, install the
-SourceFish GitHub app on the repository and let the workflow have
-`id-token: write`, as above: the token proves to SourceFish which repository
-the code comes from.  The rest works without either.
 
 Pull requests from forks and from Dependabot are passed over, as GitHub gives
 them no secrets.  Do not use `pull_request_target` to get around that: it would

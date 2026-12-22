@@ -204,41 +204,6 @@ def test_pull_request_details_from_github(
     assert len(mock_authserver.uploaded) == 1
 
 
-@pytest.mark.parametrize('event_name,sha,args,branch', [
-    ('pull_request', 'a' * 40, ['--pr', 'pr-12', '--base', 'main'], {'branch': 'pr-12', 'base_branch': 'main'}),
-    ('push', 'b' * 40, [], {}),
-])
-def test_commit_to_report_the_status_on(
-        mock_authserver, monkeypatch, tmp_path, event_name, sha, args, branch):
-    tokens = Flask('tokens')
-
-    @tokens.get('/token')
-    def token():
-        assert request.headers['Authorization'] == 'Bearer runner'
-        assert request.args.to_dict() == {'v': '1', 'audience': 'https://source.fish'}
-        return {'value': 'signed'}
-
-    server = make_server('127.0.0.1', 0, tokens)
-    Thread(target=server.serve_forever, daemon=True).start()
-    monkeypatch.setenv('ACTIONS_ID_TOKEN_REQUEST_URL', f'http://127.0.0.1:{server.server_port}/token?v=1')
-    monkeypatch.setenv('ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'runner')
-    monkeypatch.setenv('GITHUB_EVENT_NAME', event_name)
-    monkeypatch.setenv('GITHUB_SHA', 'b' * 40)
-    monkeypatch.setenv('GITHUB_EVENT_PATH', str(tmp_path / 'event.json'))
-    (tmp_path / 'event.json').write_text(json.dumps({'pull_request': {'head': {'sha': 'a' * 40}}}))
-    monkeypatch.setenv('SOURCEFISH_UPLOAD_API', mock_authserver.location)
-    monkeypatch.setenv('SOURCEFISH_TOKEN', 'testtoken')
-    repo_path = tmp_path / 'repo'
-    init_repo(repo_path, lang='python')
-    mock_authserver.expected_build_request = {
-        **BUILD_REQUESTS['python'], **branch, 'github': {'id_token': 'signed', 'sha': sha}}
-
-    main(['-C', str(repo_path), 'index', '--repo-id', 'test_repo_id', '-l', 'python', *args])
-
-    server.shutdown()
-    assert len(mock_authserver.uploaded) == 1
-
-
 WAITING = {'state': 'waiting', 'status': 'Waiting for a builder'}
 INDEXING = {'state': 'running', 'status': 'Indexing'}
 
