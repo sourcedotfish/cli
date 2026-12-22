@@ -10,7 +10,8 @@ import re
 import requests
 
 from . import __version__
-from .signin import SignInRejected, api_url, app_url, login, signed_in
+from .endpoints import api_url, app_url
+from .signin import SignInRejected, login, signed_in
 
 
 class ApiError(Exception):

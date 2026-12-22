@@ -19,14 +19,12 @@ import requests
 
 from . import __version__
 from .binding import find_binding
+from .endpoints import mcp_url
 from .git import get_origin
 
 
 SERVER_NAME = 'sourcefish'
 SERVICE_NAME = 'sourcefish-mcp'
-
-# --url or SOURCEFISH_MCP_URL point at another one.
-DEFAULT_URL = 'https://mcp.source.fish/mcp'
 
 # Tells the service which repository a request is about: an id, or the URL of
 # the git remote it was indexed from.
@@ -42,7 +40,7 @@ WHERE = {
 
 
 def setup_claude(args, cwd):
-    url = args.url or os.environ.get('SOURCEFISH_MCP_URL') or DEFAULT_URL
+    url = args.url or mcp_url()
     about = check_service(url)
     print(f'MCP service: {url} ({about["name"]} {about.get("version", "")})')
 

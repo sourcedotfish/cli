@@ -13,7 +13,8 @@ from .binding import find_bound_root, find_root, read_binding, write_binding
 from .c import compile_databases
 from .claude_code import without_credentials
 from .git import get_branch, get_origin, get_sha, get_toplevel, list_repo_files
-from .signin import SignInRejected, app_url, signed_in
+from .endpoints import app_url
+from .signin import SignInRejected, signed_in
 
 
 LANGS = ['c', 'go', 'python']

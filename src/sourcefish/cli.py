@@ -16,12 +16,13 @@ import tqdm
 
 from .api_client import ApiError, InsufficientScope, TokenError, auth, create_build_request
 from .binding import find_root, read_binding
-from .claude_code import DEFAULT_URL, mcp_headers, setup_claude
+from .claude_code import mcp_headers, setup_claude
+from .endpoints import DEFAULT_MCP_URL, app_url, use_endpoints_of
 from .git import list_repo_files, get_sha, get_commit_message, get_branch
 from . import c, go, python
 from .files import add_path_to_archive
 from .repos import bind, init, status
-from .signin import SignInRejected, app_url, credentials_path, login, signed_in
+from .signin import SignInRejected, credentials_path, login, signed_in
 
 
 def main(argv=None):
@@ -35,6 +36,9 @@ def main(argv=None):
 
     print(VERSION_STRING, file=sys.stderr)
     cwd = (args.C or Path.cwd()).resolve()
+    endpoints_file = use_endpoints_of(cwd)
+    if endpoints_file:
+        print(f'endpoints: {endpoints_file}', file=sys.stderr)
     try:
         args.func(args, cwd)
     except ApiError as e:
@@ -370,7 +374,7 @@ sp.add_argument(
     '--url',
     help=
         'address of the MCP service (default: $SOURCEFISH_MCP_URL, or '
-        f'{DEFAULT_URL})')
+        f'{DEFAULT_MCP_URL})')
 sp.add_argument(
     '--scope',
     choices=['local', 'project', 'user'],
