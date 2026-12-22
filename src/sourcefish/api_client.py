@@ -102,7 +102,7 @@ def _request(method, path, token, **kwargs):
     return response.json()
 
 
-def create_build_request(token, repo_id, branch, meta, blob_size, base_branch=None):
+def create_build_request(token, repo_id, branch, meta, blob_size, base_branch=None, github=None):
     body = {
         'repo_id': repo_id,
         'branch': branch,
@@ -111,6 +111,8 @@ def create_build_request(token, repo_id, branch, meta, blob_size, base_branch=No
     }
     if base_branch:
         body['base_branch'] = base_branch
+    if github:
+        body['github'] = github
     return _request('POST', '/build-request', token, json=body)
 
 
